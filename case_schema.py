@@ -1,6 +1,6 @@
 """
-veritas_eprov / app / case_schema.py
-=====================================
+vimarzana_centrum / case_schema.py
+==================================
 The single source of truth for the CaseFile JSON schema.
 
 Every pipeline stage reads/writes this shape.

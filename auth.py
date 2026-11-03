@@ -28,17 +28,42 @@ async def get_current_user(request: Request) -> dict:
     """
     Verify Firebase Auth token from Authorization: Bearer <token> header.
     Returns {uid, email, name} on success.
-    Returns local-user dict if Firebase not ready (local dev without auth).
-    Raises _401 exception on bad/missing token when Firebase IS ready.
+    Supports local free investigator mode when no token is present or when local token is provided.
     """
-    if not _firebase_ready():
-        return {"uid": "local-user", "email": "local@localhost", "name": "Local User"}
-
     auth_header = request.headers.get("Authorization", "")
-    if not auth_header.startswith("Bearer "):
-        raise _401("Please sign in to continue.")
+    local_header = request.headers.get("X-Local-User", "")
 
-    token = auth_header[7:]
+    # If the user is operating in Local Free Investigator mode:
+    if auth_header.startswith("Bearer local-") or local_header or not auth_header or not _firebase_ready():
+        raw_name = ""
+        if auth_header.startswith("Bearer local-"):
+            raw_name = auth_header[13:]
+        elif local_header:
+            raw_name = local_header
+        
+        name = "Local Investigator"
+        if raw_name:
+            from urllib.parse import unquote
+            name = unquote(raw_name).strip() or "Local Investigator"
+        
+        return {
+            "uid": "local-user",
+            "email": "local@localhost",
+            "name": name,
+        }
+
+    # If Firebase IS ready and client provided a Bearer token:
+    if not auth_header.startswith("Bearer "):
+        raise _401("Please sign in or continue as Local Investigator.")
+
+    token = auth_header[7:].strip()
+    if not token or token in ("null", "undefined"):
+        return {
+            "uid": "local-user",
+            "email": "local@localhost",
+            "name": "Local Investigator",
+        }
+
     try:
         from firebase_admin import auth as fb_auth
         decoded = fb_auth.verify_id_token(token)
@@ -59,7 +84,7 @@ async def get_current_user(request: Request) -> dict:
                 "Firebase project mismatch — web app and service account "
                 "must be from the same Firebase project."
             )
-        raise _401("Authentication failed. Please sign in again.")
+        raise _401("Authentication failed. Please sign in again or use Local Investigator.")
 
 
 def _401(msg: str):

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vimarzana Centrum — Investigative Intelligence</title>
 <meta name="description" content="Submit any text, URL, document, image, audio, or video. Vimarzana Centrum maps evidence, investigates credibility, and delivers a full case file.">
+<link rel="icon" type="image/png" href="/logo1.png">
+<link rel="shortcut icon" type="image/png" href="/logo1.png">
 <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 
 <!-- Firebase SDK -->
@@ -17,9 +19,12 @@
   // console.firebase.google.com → Project Settings → General → Your apps
   // Click "</>" (web) to register a web app if you haven't, then copy the config
   const firebaseConfig = {
-    // apiKey: "...",
-    // authDomain: "...",
-    // projectId: "...",
+    apiKey: "AIzaSyBhf4Fp_3jvnQdL83Gk1eM6KMW4Zjj-lQ4",
+    authDomain: "investigator-2dcd6.firebaseapp.com",
+    projectId: "investigator-2dcd6",
+    storageBucket: "investigator-2dcd6.firebasestorage.app",
+    messagingSenderId: "792071665",
+    appId: "1:792071665:web:d6e681237007485b0b0850"
   };
 
   // ── END FILL IN ────────────────────────────────────────────────────────────
@@ -45,7 +50,36 @@
 
   window.handleGoogleSignInClick = function() {
     if (window._fbSignIn) {
-      window._fbSignIn().catch(e => alert("Sign-in failed: " + e.message));
+      window._fbSignIn().catch(err => {
+        const note = document.getElementById('googleConfigNote');
+        const code = (err && err.code) || "";
+        const msg = (err && err.message) || String(err);
+        if (code.includes("unauthorized-domain") || msg.includes("unauthorized-domain")) {
+          if (note) {
+            note.innerHTML = `
+              <strong>⚠️ Domain Not Authorized in Firebase:</strong><br>
+              The domain <code>${window.location.hostname}</code> is not listed in your Firebase project's authorized OAuth domains.<br><br>
+              <strong>How to fix:</strong><br>
+              1. Open <a href="https://console.firebase.google.com" target="_blank" style="color:#7d5200;text-decoration:underline">Firebase Console</a> &gt; <em>Authentication</em> &gt; <em>Settings</em> &gt; <em>Authorized domains</em>.<br>
+              2. Add <code>${window.location.hostname}</code>.<br><br>
+              <strong>Or use Free Local Access now:</strong> Click <strong>"Start Free →"</strong> above for immediate full access with zero configuration!
+            `;
+            note.style.display = 'block';
+          } else {
+            alert('Firebase domain unauthorized: Add ' + window.location.hostname + ' to Firebase Console > Authentication > Settings > Authorized Domains.');
+          }
+        } else {
+          if (note) {
+            note.innerHTML = `
+              <strong>⚠️ Sign-In Note:</strong> ${msg}<br><br>
+              Click <strong>"Start Free →"</strong> above for instant local access without sign-in.
+            `;
+            note.style.display = 'block';
+          } else {
+            alert('Sign-in failed: ' + msg);
+          }
+        }
+      });
     } else {
       const note = document.getElementById('googleConfigNote');
       if (note) {
@@ -370,13 +404,12 @@ input[type=text]::placeholder{color:var(--faded)}
 .cred-right{flex:1}
 .cred-verdict{font-family:'Special Elite',serif;font-size:13px;color:var(--ink);margin-bottom:6px}
 .cred-reasoning{font-size:11px;color:var(--ink2);line-height:1.6;margin-bottom:10px}
-.cbar-row{display:flex;align-items:center;gap:8px;margin-bottom:5px}
-.cbar-label{font-size:10px;color:var(--faded);width:185px;flex-shrink:0;line-height:1.4}
-.cbar-info{color:var(--rule2);font-size:9px;cursor:help}
-.cbar-bg{flex:1;height:3px;background:var(--rule);border-radius:2px;overflow:hidden}
-.cbar-fill{height:100%;border-radius:2px;width:0 !important;animation:barGrow .8s ease forwards}
-@keyframes barGrow{to{width:var(--bar-w) !important}}
-.cbar-val{font-size:10px;color:var(--faded);width:28px;text-align:right}
+.cbar-row{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.cbar-label{font-size:11px;font-weight:700;color:var(--ink);width:190px;flex-shrink:0;line-height:1.4}
+.cbar-info{color:var(--faded);font-size:10px;cursor:help;margin-left:2px}
+.cbar-bg{flex:1;height:10px;background:rgba(0,0,0,0.08);border:1px solid var(--rule2);border-radius:5px;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,0.12);position:relative}
+.cbar-fill{height:100%;border-radius:4px;transition:width 0.8s ease-out;box-shadow:0 1px 2px rgba(0,0,0,0.15)}
+.cbar-val{font-size:11px;font-weight:700;color:var(--ink);width:34px;text-align:right}
 .consensus-row{display:flex;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--rule)}
 .cstrip{flex:1;height:5px;display:flex;border-radius:3px;overflow:hidden}
 .cs-sup{background:var(--green)}.cs-opp{background:var(--red)}.cs-neu{background:var(--blue)}
@@ -1497,7 +1530,7 @@ input[type=text]::placeholder{color:var(--faded)}
           Triangulating claims, detecting contradictions, and evaluating consensus with forensic impartiality.
         </p>
         <div class="footer-badge-strip">
-          <span class="f-pill">v13.1 Production</span>
+          <span class="f-pill">Forensic Intelligence</span>
           <span class="f-pill">AI Forensic Unit</span>
           <span class="f-pill">Zero Data Retention</span>
         </div>
@@ -1662,7 +1695,7 @@ input[type=text]::placeholder{color:var(--faded)}
 
       <!-- Casefile Bottom Footer Strip -->
       <div class="casefile-footer-bar">
-        <span>Vimarzana Centrum v13.1 &bull; Active Investigation Dossier</span>
+        <span>Vimarzana Centrum &bull; Active Investigation Dossier</span>
         <div>
           <a onclick="openSiteModal('about')">About</a> &bull;
           <a onclick="openSiteModal('help')">Help</a> &bull;
@@ -1731,12 +1764,17 @@ const API = (window.location.protocol === 'http:' || window.location.protocol ==
   ? window.location.origin
   : 'http://localhost:8000';
 
-// authFetch: wraps fetch() with Authorization header from Firebase token
-// Falls back gracefully if auth not configured (local dev without Firebase)
+// authFetch: wraps fetch() with Authorization header from Firebase token or Local User
 async function authFetch(url, options = {}) {
   const token = window._fbToken || null;
   const headers = { ...(options.headers || {}) };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  } else {
+    const localUser = localStorage.getItem("vimarzana_local_user") || "Local Investigator";
+    headers['Authorization'] = `Bearer local-${encodeURIComponent(localUser)}`;
+    headers['X-Local-User'] = encodeURIComponent(localUser);
+  }
   return fetch(url, { ...options, headers });
 }
 
@@ -2086,11 +2124,14 @@ function buildCredibility(c) {
   </div>`;
 }
 function barRow(label,key,val,tooltip){
-  const col=val>=65?'var(--green)':val>=40?'var(--amber)':'var(--red)';
+  const num = Math.min(100, Math.max(0, parseInt(val, 10) || 0));
+  const col = num >= 65 ? 'var(--green)' : num >= 40 ? 'var(--amber)' : 'var(--red)';
+  // Give minimum visual width so even 1-2% has a clear, colored bar indicator
+  const visualWidth = num > 0 ? Math.max(num, 3) : 0;
   return `<div class="cbar-row" title="${esc(tooltip||'')}">
     <div class="cbar-label">${label} <span class="cbar-info">ⓘ</span></div>
-    <div class="cbar-bg"><div class="cbar-fill" style="--bar-w:${val}%;background:${col}"></div></div>
-    <div class="cbar-val">${val}%</div>
+    <div class="cbar-bg"><div class="cbar-fill" style="width:${visualWidth}%;background:${col};"></div></div>
+    <div class="cbar-val">${num}%</div>
   </div>`;
 }
 
@@ -2707,7 +2748,19 @@ function clearRecording() {
 function openCorkZoom() {
   if (!caseData) return;
   const pc = {'red':'pin-red','blue':'pin-blue','green':'pin-green','amber':'pin-amber'};
-  const pins = caseData.corkboard_pins || [];
+  let pins = (caseData.corkboard_pins && caseData.corkboard_pins.length) ? caseData.corkboard_pins : [];
+  if (!pins.length) {
+    pins = [];
+    if (caseData.credibility && caseData.credibility.verdict) {
+      pins.push({ label: 'VERDICT', text: caseData.credibility.verdict, pin_color: 'red', rotation: -3 });
+    }
+    (caseData.claims || []).slice(0, 4).forEach((c, idx) => {
+      pins.push({ label: `CLAIM ${idx+1}`, text: c.text, pin_color: idx % 2 === 0 ? 'blue' : 'amber', rotation: (idx+1)*2 });
+    });
+    (caseData.sticky_notes || []).slice(0, 3).forEach((n, idx) => {
+      pins.push({ label: 'INVESTIGATOR NOTE', text: n.text, pin_color: 'green', rotation: -(idx+1)*2.5 });
+    });
+  }
   document.getElementById('corkZoomGrid').innerHTML = pins.length
     ? pins.map(p => `
         <div class="cork-zoom-pin" style="transform:rotate(${(p.rotation||0)*0.4}deg)">
@@ -2738,21 +2791,11 @@ window.closeSiteModal = function() {
 };
 
 window.switchSiteModalTab = function(tabName) {
-  const aliasMap = {
-    'architecture': 'architecture',
-    'scoring': 'scoring',
-    'sources': 'architecture',
-    'help': 'help',
-    'supported': 'help',
-    'pdfguide': 'help',
-    'contact': 'contact',
-    'terms': 'terms',
-    'privacy': 'privacy',
-    'disclaimer': 'terms',
-    'security': 'privacy',
-    'about': 'about'
-  };
-  const target = aliasMap[tabName] || 'about';
+  const validTabs = [
+    'about', 'architecture', 'sources', 'supported', 'scoring',
+    'pdfguide', 'help', 'contact', 'terms', 'privacy', 'disclaimer', 'security'
+  ];
+  const target = validTabs.includes(tabName) ? tabName : 'about';
 
   document.querySelectorAll('.modal-nav-tab').forEach(t => t.classList.remove('active'));
   const activeBtn = document.getElementById('mtab-' + target);
@@ -2765,14 +2808,22 @@ window.switchSiteModalTab = function(tabName) {
   const titles = {
     'about': 'About Vimarzana Centrum',
     'architecture': '4-Layer Forensic Engine',
-    'help': 'Help Center & Operations FAQ',
+    'sources': 'Multi-Source Comparison & Ingestion',
+    'supported': 'Supported Formats & Ingestion Pipeline',
     'scoring': 'Credibility Scoring Methodology',
+    'pdfguide': 'Forensic PDF Dossier Export',
+    'help': 'Help Center & Operations FAQ',
     'contact': 'Contact Investigative Desk',
-    'terms': 'Terms of Service & Protocols',
-    'privacy': 'Privacy Policy & Data Sovereignty'
+    'terms': 'Terms of Service & Usage Protocols',
+    'privacy': 'Privacy Policy & Data Confidentiality',
+    'disclaimer': 'Fact-Checking & Epistemic Disclaimer',
+    'security': 'Security & Data Protection Architecture'
   };
   const titleEl = document.getElementById('modalTitle');
   if (titleEl) titleEl.textContent = titles[target] || 'Investigation Reference';
+
+  const scrollBox = document.querySelector('.modal-scroll-content');
+  if (scrollBox) scrollBox.scrollTop = 0;
 };
 
 window.handleContactSubmit = function(e) {
@@ -2816,11 +2867,16 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="modal-nav-tabs">
       <button class="modal-nav-tab active" id="mtab-about" onclick="switchSiteModalTab('about')">About Us</button>
       <button class="modal-nav-tab" id="mtab-architecture" onclick="switchSiteModalTab('architecture')">4-Layer Engine</button>
-      <button class="modal-nav-tab" id="mtab-help" onclick="switchSiteModalTab('help')">Help &amp; FAQ</button>
+      <button class="modal-nav-tab" id="mtab-sources" onclick="switchSiteModalTab('sources')">Multi-Source Ingestion</button>
+      <button class="modal-nav-tab" id="mtab-supported" onclick="switchSiteModalTab('supported')">Supported Formats</button>
       <button class="modal-nav-tab" id="mtab-scoring" onclick="switchSiteModalTab('scoring')">Scoring Guide</button>
+      <button class="modal-nav-tab" id="mtab-pdfguide" onclick="switchSiteModalTab('pdfguide')">PDF Dossiers</button>
+      <button class="modal-nav-tab" id="mtab-help" onclick="switchSiteModalTab('help')">Help &amp; FAQ</button>
       <button class="modal-nav-tab" id="mtab-contact" onclick="switchSiteModalTab('contact')">Contact Us</button>
-      <button class="modal-nav-tab" id="mtab-terms" onclick="switchSiteModalTab('terms')">Terms of Service</button>
-      <button class="modal-nav-tab" id="mtab-privacy" onclick="switchSiteModalTab('privacy')">Privacy Policy</button>
+      <button class="modal-nav-tab" id="mtab-terms" onclick="switchSiteModalTab('terms')">Terms</button>
+      <button class="modal-nav-tab" id="mtab-privacy" onclick="switchSiteModalTab('privacy')">Privacy</button>
+      <button class="modal-nav-tab" id="mtab-disclaimer" onclick="switchSiteModalTab('disclaimer')">Disclaimer</button>
+      <button class="modal-nav-tab" id="mtab-security" onclick="switchSiteModalTab('security')">Security</button>
     </div>
 
     <!-- Modal Scrollable Content -->
@@ -2830,7 +2886,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="modal-panel active" id="mpanel-about">
         <h3>Autonomous Credibility Investigation</h3>
         <p>
-          <strong>Vimarzana Centrum</strong> (Veritas Eprov v13.1) is an autonomous, forensic credibility intelligence platform designed to restore objectivity in an ecosystem flooded with unverified claims, synthetic media, and contradictory reporting.
+          <strong>Vimarzana Centrum</strong> is an autonomous, forensic credibility intelligence platform designed to restore objectivity in an ecosystem flooded with unverified claims, synthetic media, and contradictory reporting.
         </p>
         <p>
           Instead of issuing top-down subjective verdicts, Vimarzana Centrum examines raw evidence like a forensic investigator. It accepts text, published articles, scientific papers, video streams, audio recordings, or scanned documents, decomposes them into atomic claims, and cross-references each assertion against independent global databases, primary literature, and real-time web citations.
@@ -2857,6 +2913,48 @@ document.addEventListener('DOMContentLoaded', () => {
           <li><strong>Layer 2 — Forensic Claim Decomposition:</strong> Employs high-reasoning language models to break down narratives into isolated, testable claims categorized by type: <em>Statistical</em>, <em>Causal</em>, <em>Event</em>, <em>Entity</em>, or <em>General</em>.</li>
           <li><strong>Layer 3 — Real-World Evidence Triangulation:</strong> Connects to the live web via Tavily Search API, querying scholarly sources, investigative reporting, and empirical archives to benchmark claims against verified reality.</li>
           <li><strong>Layer 4 — Synthesis &amp; Scoring Engine:</strong> Synthesizes cross-source evidence into a multidimensional 0–100 credibility index, flags specific contradictions, fetches relevant Wikimedia photo exhibits, and builds the interactive detective corkboard.</li>
+        </ul>
+      </div>
+
+      <!-- TAB: MULTI-SOURCE INGESTION -->
+      <div class="modal-panel" id="mpanel-sources">
+        <h3>Multi-Source Forensic Comparison &amp; Ingestion</h3>
+        <p>
+          Vimarzana Centrum features an automated multi-source comparison engine designed to triangulate truth when multiple conflicting reports or statements exist.
+        </p>
+        <div class="modal-info-box">
+          <strong>How to Compare Multiple Sources:</strong><br>
+          In the <strong>Text / Paste</strong> tab, paste your sources separated by three hyphens (<code>---</code>) on its own line.<br>
+          <em>Example:</em><br>
+          Source 1 statement or article text…<br>
+          <code>---</code><br>
+          Source 2 statement, rebuttal, or opposing coverage…
+        </div>
+        <h3>Multi-URL Batch Ingestion</h3>
+        <p>
+          In the <strong>URL / Link</strong> tab, paste multiple URLs (one per line). Vimarzana Centrum fetches all URLs concurrently, strips paywalls and boilerplate, and benchmarks their assertions against one another.
+        </p>
+        <h3>Cross-Source Analysis Capabilities</h3>
+        <ul>
+          <li><strong>Contradiction Surfacing:</strong> Highlights conflicting numbers, casualty counts, dates, and causal claims between outlets.</li>
+          <li><strong>Source Attribution:</strong> Flags which specific source introduced which claim, identifying original reporting vs secondary aggregation.</li>
+          <li><strong>Agreement Matrix:</strong> Quantifies cross-outlet consensus, isolating universally corroborated facts from disputed hearsay.</li>
+        </ul>
+      </div>
+
+      <!-- TAB: SUPPORTED FORMATS & OCR -->
+      <div class="modal-panel" id="mpanel-supported">
+        <h3>Supported Formats &amp; Ingestion Pipeline</h3>
+        <p>
+          The universal Layer 1 Ingestion Engine automatically detects and extracts verifiable content from over 20+ file formats and media streams:
+        </p>
+        <ul>
+          <li><strong>Text &amp; Documents:</strong> Plain text (.txt), PDF (.pdf), Microsoft Word (.docx, .doc), Rich Text (.rtf), OpenDocument (.odt), EPUB ebooks (.epub).</li>
+          <li><strong>Data &amp; Spreadsheets:</strong> Excel (.xlsx, .xls), CSV (.csv), JSON data feeds (.json), structured tables.</li>
+          <li><strong>Images &amp; Scans (Automated OCR):</strong> PNG, JPG, JPEG, WEBP, GIF, BMP, TIFF, HEIC/HEIF photos, and scans with automated Tesseract OCR text extraction.</li>
+          <li><strong>Audio &amp; Voice:</strong> Voice memos, phone recordings, and podcasts (.mp3, .wav, .ogg, .m4a, .flac, .aac, .opus) transcribed via high-accuracy Groq Whisper.</li>
+          <li><strong>Video Streams &amp; Files:</strong> YouTube video URLs, Vimeo links, local video files (.mp4, .mov, .avi, .mkv, .webm) with automated audio-track extraction.</li>
+          <li><strong>Web &amp; Paywall Bypasses:</strong> Direct HTTP extraction with automatic Wayback Machine / Archive.today fallback for paywalled news archives.</li>
         </ul>
       </div>
 
@@ -2896,6 +2994,24 @@ document.addEventListener('DOMContentLoaded', () => {
           &bull; <strong>Refuted (0–44):</strong> Direct empirical disproof, factual contradiction, or fabrication.<br>
           &bull; <strong>Unsubstantiated:</strong> Inadequate public documentation to verify or falsify.
         </div>
+      </div>
+
+      <!-- TAB: FORENSIC PDF DOSSIERS -->
+      <div class="modal-panel" id="mpanel-pdfguide">
+        <h3>Forensic PDF Dossier Export</h3>
+        <p>
+          Every completed investigation can be exported into an archival, courtroom-ready forensic dossier formatted for legal, journalistic, or institutional records.
+        </p>
+        <div class="modal-info-box">
+          <strong>Dossier Components:</strong><br>
+          &bull; <strong>Case Identification:</strong> Unique tracking number (<code>INV-YYYY-XXXX</code>) and ISO timestamp.<br>
+          &bull; <strong>Executive Summary:</strong> High-level credibility score, source provenance, and verdict stamp.<br>
+          &bull; <strong>Claim Decomposition:</strong> Comprehensive breakdown of all atomic claims with individual truth ratings.<br>
+          &bull; <strong>Evidence &amp; Citations:</strong> Verbatim supporting and refuting excerpts with permanent web links.<br>
+          &bull; <strong>Contradiction Table:</strong> Explicit side-by-side discrepancy logs.<br>
+          &bull; <strong>Investigator Notes:</strong> Raw pinned sticky observations and investigative caveats.
+        </div>
+        <p>To export a dossier at any time, open the completed case file and click <em>"Export PDF"</em> in the header navigation bar.</p>
       </div>
 
       <!-- TAB: CONTACT US -->
@@ -2958,6 +3074,37 @@ document.addEventListener('DOMContentLoaded', () => {
           <li><strong>Local Storage Architecture:</strong> When in Local Investigator mode, your entire case history resides on your machine in local SQLite storage (<code>data/history.db</code>).</li>
           <li><strong>Optional Cloud Encryption:</strong> When Google Authentication is configured, case records are encrypted under your private Firebase UID.</li>
           <li><strong>Secure Inference:</strong> Model inferences are transmitted via encrypted HTTPS channels directly to licensed enterprise API providers (Groq and Tavily) with zero data training retention.</li>
+        </ul>
+      </div>
+
+      <!-- TAB: FACT-CHECKING DISCLAIMER -->
+      <div class="modal-panel" id="mpanel-disclaimer">
+        <h3>Fact-Checking &amp; Epistemic Disclaimer</h3>
+        <p>
+          Vimarzana Centrum is an algorithmic investigative tool engineered to assist analysts, journalists, and researchers by triangulating claims against primary literature and open web documentation.
+        </p>
+        <div class="modal-info-box">
+          <strong>Epistemic Framework:</strong>
+          Credibility scores reflect evidentiary corroboration available at the exact moment of investigation. As breaking events unfold and new primary records emerge, consensus may shift.
+        </div>
+        <ul>
+          <li><strong>Falsifiability:</strong> Scores quantify the ratio of empirical corroboration vs counter-evidence. They do not represent immutable divine dogma.</li>
+          <li><strong>Editorial Independence:</strong> Algorithmic parsing operates without commercial advertising bias, state influence, or editorial spin.</li>
+          <li><strong>Human Agency:</strong> Dossiers provide evidentiary scaffolding to inform human critical assessment, not to replace independent human verification.</li>
+        </ul>
+      </div>
+
+      <!-- TAB: SECURITY & ENCRYPTION -->
+      <div class="modal-panel" id="mpanel-security">
+        <h3>Security &amp; Data Protection Architecture</h3>
+        <div class="modal-info-box">
+          <strong>Local-First Guarantee:</strong> When running in Free Local Investigator mode, all case files, embeddings, and notes are saved directly to your local on-device SQLite database. No external database servers or cloud trackers are contacted.
+        </div>
+        <ul>
+          <li><strong>Zero User Profiling:</strong> We do not track user search patterns, build behavioral dossiers, or sell inquiry telemetry.</li>
+          <li><strong>Optional Cloud Sync:</strong> If configured with Firebase, user dossiers are isolated per-UID with authenticated security rules.</li>
+          <li><strong>No Model Training:</strong> Submissions processed through our inference pipeline are never utilized to train public machine learning models.</li>
+          <li><strong>Confidential Purge:</strong> Deleting a case file permanently removes it from your local database and connected cloud instances.</li>
         </ul>
       </div>
 

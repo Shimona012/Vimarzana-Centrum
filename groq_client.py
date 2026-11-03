@@ -1,6 +1,6 @@
 """
-veritas_eprov / app / groq_client.py
-=====================================
+vimarzana_centrum / groq_client.py
+==================================
 Thin wrapper around the Groq API.
 Used by ingestion (audio + vision) AND claim extraction (text reasoning).
 

@@ -1,6 +1,6 @@
-# Veritas Eprov v2.0
+# Vimarzana Centrum
 
-AI-powered credibility investigation platform.
+AI-powered forensic credibility investigation platform.
 Submit anything → get a full detective case file.
 
 ## Architecture
@@ -8,43 +8,25 @@ Submit anything → get a full detective case file.
 ```
 ANY INPUT
   → ingestion.py        (Layer 1 — extract text from anything)
+  → investigation.py    (Layer 3 — live web evidence via Tavily)
   → case_generator.py   (Layer 2+4 — Groq AI builds full CaseFile JSON)
   → api.py              (FastAPI — POST /analyze)
   → index.html          (data-driven frontend — renders CaseFile JSON)
 ```
 
-## File map
-
-```
-veritas-eprov/
-├── app/
-│   ├── __init__.py
-│   ├── groq_client.py      Groq API wrapper (chat, chat_json)
-│   ├── ingestion.py        Layer 1 — handles all input formats
-│   ├── case_schema.py      CaseFile dataclass — single source of truth
-│   ├── case_generator.py   Layer 2+4 — text → CaseFile JSON via Groq
-│   └── api.py              FastAPI — /analyze and /analyze/file
-├── frontend/
-│   └── index.html          Fully data-driven UI (no hardcoded content)
-├── tests/
-│   └── test_schema.py
-├── .env.example
-├── requirements.txt
-└── README.md
-```
-
 ## Setup
 
 ```bash
-# 1. Clone / unzip project
-cd veritas-eprov
-
-# 2. Virtual environment
+# 1. Virtual environment
 python -m venv venv
-source venv/bin/activate      # Windows: venv\Scripts\activate
+venv\Scripts\activate          # Linux/Mac: source venv/bin/activate
 
-# 3. Install dependencies
+# 2. Install dependencies
 pip install -r requirements.txt
+
+# 3. Run application
+python -m uvicorn api:app --reload --port 8000
+```
 
 # 4. System dependencies (install separately)
 #    Tesseract (image OCR):

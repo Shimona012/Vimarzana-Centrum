@@ -1,6 +1,6 @@
 """
-veritas_eprov / app / case_generator.py
-=========================================
+vimarzana_centrum / case_generator.py
+======================================
 Layer 2+4 combined — transforms ingested text into a full CaseFile JSON.
 
 One Groq call does everything:
@@ -28,7 +28,7 @@ from case_schema import (
 
 
 # ── system prompt ─────────────────────────────────────────────────────────────
-_SYSTEM = """You are the AI core of Veritas Eprov, a credibility investigation platform.
+_SYSTEM = """You are the AI core of Vimarzana Centrum, a credibility investigation platform.
 
 Your job: analyse a piece of text and return a complete investigation case file as JSON.
 
@@ -48,6 +48,14 @@ the claim is. It does NOT measure whether the claim is:
   - Significant or important
   - Relevant or useful
   - Popular or widely known
+
+CREDIBILITY VECTORS (MUST be integers 0 to 100):
+- score: 0 to 100 overall credibility.
+- source_quality: 0 to 100 representing journalistic/peer-reviewed quality.
+- cross_source_consensus: 0 to 100 representing agreement among independent sources.
+- methodological_rigour: 0 to 100 representing empirical controls, data, and citations.
+- claim_precision: 0 to 100 representing specificity of dates, numbers, and facts.
+- supporting_pct + opposing_pct + neutral_pct: MUST sum to 100.
 
 A claim that is factually correct but surprising or trivial should score HIGH.
 A claim that is widely believed but unsupported by evidence should score LOW.
@@ -115,7 +123,7 @@ with generic, topic-adjacent filler.
 OUTPUT: Valid JSON only. No markdown. No prose outside the JSON object.
 """
 
-_USER = """Analyse this content and return a complete Veritas Eprov case file.
+_USER = """Analyse this content and return a complete Vimarzana Centrum case file.
 
 SOURCE TYPE: {source_type}
 SOURCE: {source_label}
@@ -138,13 +146,13 @@ Return EXACTLY this JSON structure (all fields required):
     "score": 0,
     "verdict": "one-line verdict with reason",
     "reasoning": "2-3 sentences explaining the score",
-    "source_quality": 0,
-    "cross_source_consensus": 0,
-    "methodological_rigour": 0,
-    "claim_precision": 0,
-    "supporting_pct": 0,
-    "opposing_pct": 0,
-    "neutral_pct": 0
+    "source_quality": 85,
+    "cross_source_consensus": 90,
+    "methodological_rigour": 75,
+    "claim_precision": 80,
+    "supporting_pct": 80,
+    "opposing_pct": 10,
+    "neutral_pct": 10
   }},
 
   "claims": [
@@ -318,14 +326,26 @@ def _build(raw: dict, source_type: str, source_label: str) -> CaseFile:
     """Validate and construct CaseFile from Groq JSON output."""
 
     cred_raw = raw.get("credibility", {})
+    sq = _clamp_pct(_int(cred_raw.get("source_quality"), 50))
+    csc = _clamp_pct(_int(cred_raw.get("cross_source_consensus"), 50))
+    mr = _clamp_pct(_int(cred_raw.get("methodological_rigour"), 50))
+    cp = _clamp_pct(_int(cred_raw.get("claim_precision"), 50))
+
+    # Auto-scale if model used a 0-10 or 0-5 scale
+    if max(sq, csc, mr, cp) <= 10 and cred_raw.get("score", 0) > 10:
+        sq = min(100, sq * 10)
+        csc = min(100, csc * 10)
+        mr = min(100, mr * 10)
+        cp = min(100, cp * 10)
+
     credibility = CredibilityScore(
         score                  = _clamp_pct(_int(cred_raw.get("score"), 50)),
         verdict                = _str(cred_raw.get("verdict"), "Under investigation"),
         reasoning              = _str(cred_raw.get("reasoning"), ""),
-        source_quality         = _clamp_pct(_int(cred_raw.get("source_quality"), 50)),
-        cross_source_consensus = _clamp_pct(_int(cred_raw.get("cross_source_consensus"), 50)),
-        methodological_rigour  = _clamp_pct(_int(cred_raw.get("methodological_rigour"), 50)),
-        claim_precision        = _clamp_pct(_int(cred_raw.get("claim_precision"), 50)),
+        source_quality         = sq,
+        cross_source_consensus = csc,
+        methodological_rigour  = mr,
+        claim_precision        = cp,
         **_normalize_stance_pcts(
             _int(cred_raw.get("supporting_pct"), 33),
             _int(cred_raw.get("opposing_pct"), 34),
@@ -419,6 +439,16 @@ def _build(raw: dict, source_type: str, source_label: str) -> CaseFile:
         )
         for p in raw.get("corkboard_pins", [])
     ]
+
+    if not corkboard_pins:
+        fallback_pins = []
+        if credibility.verdict:
+            fallback_pins.append(CorkboardPin(label="VERDICT", text=credibility.verdict, pin_color="red", rotation=-3.0))
+        for i, c in enumerate(claims[:4]):
+            fallback_pins.append(CorkboardPin(label=f"CLAIM {i+1}", text=c.text[:85], pin_color="amber" if i%2 else "blue", rotation=2.0 * (i+1)))
+        for i, sn in enumerate(sticky_notes[:3]):
+            fallback_pins.append(CorkboardPin(label="INVESTIGATOR NOTE", text=sn.text[:80], pin_color="green", rotation=-2.0 * (i+1)))
+        corkboard_pins = fallback_pins
 
     follow_up = [
         FollowUpQuestion(

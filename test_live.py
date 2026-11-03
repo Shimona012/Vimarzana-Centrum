@@ -31,7 +31,7 @@ def test(name, fn):
         print(f"  {FAIL}  {name}")
         print(f"       ERROR: {e}")
 
-print("\n=== VERITAS EPROV LIVE TESTS ===\n")
+print("\n=== VIMARZANA CENTRUM LIVE TESTS ===\n")
 
 # 1. Health
 def t_health():

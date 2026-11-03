@@ -1,6 +1,6 @@
 """
-vimarzana_centrum / api.py  v13
-==================================
+vimarzana_centrum / api.py
+==========================
 Full pipeline: ingest → investigate → generate → save → return
 
 Endpoints
@@ -80,6 +80,7 @@ async def root():
 
 @app.get("/logo1.png")
 @app.get("/LOGO1.PNG")
+@app.get("/favicon.ico")
 async def get_logo1():
     for name in ("LOGO1.PNG", "logo1.png", "LOGO1.png"):
         p = BASE_DIR / name

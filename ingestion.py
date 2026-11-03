@@ -1,6 +1,6 @@
 """
-veritas_eprov / app / ingestion.py
-===================================
+vimarzana_centrum / ingestion.py
+================================
 Layer 1 — Ingestion engine.
 
 Accepts ANYTHING and returns clean normalised text.
@@ -323,19 +323,32 @@ def _txt(data: bytes, label: str) -> dict:
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _pdf(data: bytes, label: str) -> dict:
-    pdfplumber = _imp("pdfplumber")
-    if pdfplumber is None:
-        return _err("pdfplumber not installed.  pip install pdfplumber")
-
     pages = []
-    try:
-        with pdfplumber.open(io.BytesIO(data)) as pdf:
-            for page in pdf.pages:
-                t = page.extract_text()
-                if t:
-                    pages.append(t)
-    except Exception as e:
-        return _err(f"PDF parse error: {e}")
+
+    # 1. Try pdfplumber
+    pdfplumber = _imp("pdfplumber")
+    if pdfplumber is not None:
+        try:
+            with pdfplumber.open(io.BytesIO(data)) as pdf:
+                for page in pdf.pages:
+                    t = page.extract_text()
+                    if t:
+                        pages.append(t)
+        except Exception:
+            pass
+
+    # 2. Try PyPDF2 / pypdf
+    if not pages:
+        pypdf = _imp("pypdf") or _imp("PyPDF2")
+        if pypdf is not None:
+            try:
+                reader = pypdf.PdfReader(io.BytesIO(data))
+                for page in reader.pages:
+                    t = page.extract_text()
+                    if t:
+                        pages.append(t)
+            except Exception:
+                pass
 
     if pages:
         return _ok(_clean("\n\n".join(pages)), "pdf", label)

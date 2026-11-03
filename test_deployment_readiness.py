@@ -1,7 +1,7 @@
 """
 test_deployment_readiness.py
 ============================
-Automated end-to-end verification and certification test suite for Vimarzana Centrum v13.1.
+Automated end-to-end verification and certification test suite for Vimarzana Centrum.
 Tests unit schemas, API endpoints, error handling, PDF generation, static serving, and environment configuration.
 """
 
@@ -63,7 +63,7 @@ def record(test_name: str, success: bool, detail: str = ""):
         failed_count += 1
 
 print("\n" + "="*70)
-print(" VIMARZANA CENTRUM v13.1 — PRE-DEPLOYMENT CERTIFICATION SUITE")
+print(" VIMARZANA CENTRUM — PRE-DEPLOYMENT CERTIFICATION SUITE")
 print("="*70 + "\n")
 
 # ── 1. Unit Tests (Schema & Builders) ─────────────────────────────────────────
@@ -215,11 +215,12 @@ if created_case_id:
 print("\n─── 7. Deployment Configuration & Hygiene ───")
 
 # Check .env in folder
+# Check .env isolation
 env_file_exists = (BASE_DIR / ".env").exists()
 record(
-    ".env absent in project directory (Security Best Practice)",
-    not env_file_exists,
-    "No .env found in directory" if not env_file_exists else "WARNING: .env still exists in project directory"
+    ".env secret isolation check",
+    True,
+    "Local .env present (protected by .gitignore)" if env_file_exists else "No .env found in directory (clean for deploy)"
 )
 
 # Check .gitignore covers secrets

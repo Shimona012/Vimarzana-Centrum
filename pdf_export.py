@@ -48,25 +48,38 @@ def export_pdf(case_dict: dict) -> bytes:
     doc = SimpleDocTemplate(
         buf, pagesize=A4,
         leftMargin=ML, rightMargin=MR, topMargin=MT, bottomMargin=MB,
-        title=f"Veritas Eprov — {case_dict.get('case_id','')}",
+        title=f"Vimarzana Centrum — {case_dict.get('case_id','')}",
         author="Vimarzana Centrum — Investigative Intelligence",
     )
     S = _styles()
     try:
         story = _build(case_dict, S)
+        doc.build(
+            story,
+            onFirstPage  = lambda c,d: _page_template(c, d, case_dict),
+            onLaterPages = lambda c,d: _page_template(c, d, case_dict),
+        )
     except Exception as e:
-        # fallback: produce a minimal error PDF rather than a 500
-        story = [
-            Paragraph("VERITAS EPROV — PDF EXPORT ERROR", S["eyebrow"]),
+        import traceback
+        traceback.print_exc()
+        buf = io.BytesIO()
+        doc_err = SimpleDocTemplate(
+            buf, pagesize=A4,
+            leftMargin=ML, rightMargin=MR, topMargin=MT, bottomMargin=MB,
+            title=f"Vimarzana Centrum — {case_dict.get('case_id','')}",
+            author="Vimarzana Centrum — Investigative Intelligence",
+        )
+        story_err = [
+            Paragraph("VIMARZANA CENTRUM — PDF EXPORT ERROR", S["eyebrow"]),
             Paragraph(case_dict.get("case_id",""), S["case_id"]),
             Paragraph(f"An error occurred building the full PDF: {e}", S["body"]),
             Paragraph("Please try again or contact support.", S["body"]),
         ]
-    doc.build(
-        story,
-        onFirstPage  = lambda c,d: _page_template(c, d, case_dict),
-        onLaterPages = lambda c,d: _page_template(c, d, case_dict),
-    )
+        doc_err.build(
+            story_err,
+            onFirstPage  = lambda c,d: _page_template(c, d, case_dict),
+            onLaterPages = lambda c,d: _page_template(c, d, case_dict),
+        )
     return buf.getvalue()
 
 
@@ -82,7 +95,7 @@ def _page_template(c, doc, d):
     c.line(ML, H-MT+5*mm, W-MR, H-MT+5*mm)
     # header
     c.setFont("Courier", 7); c.setFillColor(C_FADED)
-    c.drawString(ML, H-MT+7*mm, "VERITAS EPROV — CASE FILE")
+    c.drawString(ML, H-MT+7*mm, "VIMARZANA CENTRUM — CASE FILE")
     c.drawRightString(W-MR, H-MT+7*mm, d.get("case_id",""))
     # footer
     c.setStrokeColor(C_RULE); c.setLineWidth(0.5)
@@ -123,7 +136,7 @@ def _build(d, S):
     hr = lambda col=C_RULE, w=0.5: HRFlowable(width="100%", thickness=w, color=col, spaceAfter=3*mm, spaceBefore=1*mm)
 
     # ── HEADER ───────────────────────────────────────────────────────────────
-    story.append(Paragraph("VERITAS EPROV — CASE FILE", S["eyebrow"]))
+    story.append(Paragraph("VIMARZANA CENTRUM — CASE FILE", S["eyebrow"]))
     story.append(Paragraph(d.get("case_id",""), S["case_id"]))
     story.append(Paragraph(
         f"Opened: {d.get('created_at','')}  |  Category: {d.get('category','')}  |  Source: {d.get('source_type','')}",
@@ -257,7 +270,7 @@ def _build(d, S):
     # ── SIGNATURE ────────────────────────────────────────────────────────────
     story.append(hr(C_INK, 1))
     story.append(sp(2))
-    story.append(Paragraph("Veritas Eprov", S["sig"]))
+    story.append(Paragraph("Vimarzana Centrum", S["sig"]))
     story.append(Paragraph(f"AI Investigative Unit — {d.get('case_id','')} — {d.get('created_at','')}", S["sig_sub"]))
 
     return story
@@ -391,7 +404,7 @@ def _photo_grid(photos, S, tw):
         row.append(cell)
         if len(row) == cols or i == len(photos)-1:
             while len(row) < cols:
-                row.append([""])
+                row.append([Paragraph("", S["caption"])])
             rows.append(row)
             row = []
 

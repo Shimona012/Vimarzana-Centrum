@@ -1,6 +1,6 @@
 """
-veritas_eprov / app / investigation.py
-========================================
+vimarzana_centrum / investigation.py
+====================================
 Layer 3 — Real web evidence via Tavily search.
 
 For each claim extracted in Layer 2, searches the live web and returns

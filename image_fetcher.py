@@ -1,6 +1,6 @@
 """
-veritas_eprov / app / image_fetcher.py
-========================================
+vimarzana_centrum / image_fetcher.py
+====================================
 Fetches real free images for case file exhibits.
 
 Strategy (all free, no keys):
@@ -19,12 +19,12 @@ Long queries confuse Wikimedia's search and return tangentially related images
 import re, logging, requests
 from urllib.parse import quote
 
-log = logging.getLogger("veritas.image_fetcher")
+log = logging.getLogger("vimarzana.image_fetcher")
 
 HEADERS = {
     "User-Agent": (
-        "VeritasEprov/1.0 (https://veritaseprov.example; "
-        "contact: bot@veritaseprov.example) requests/python"
+        "VimarzanaCentrum/1.0 (https://vimarzanacentrum.example; "
+        "contact: contact@vimarzanacentrum.example) requests/python"
     )
 }
 
@@ -53,7 +53,7 @@ def fetch_exhibit_images(
         used_query = query_list[0]
 
         for q in query_list:
-            url = _fetch_wikimedia(q) or _fetch_wikipedia_lead_image(q)
+            url = _fetch_wikipedia_lead_image(q) or _fetch_wikimedia(q)
             if url:
                 used_query = q
                 break
