@@ -1,0 +1,44 @@
+# API keys and secrets — NEVER commit these
+.env
+.env.*
+.env.local
+.env.production
+firebase_key.json
+*_key.json
+*.pem
+
+# Local database — stays on your machine, Firestore is the cloud copy
+data/
+*.db
+*.sqlite
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# Node (if you ever add a build step)
+node_modules/
