@@ -23,7 +23,7 @@ whisper         20 req/min  2000 req/day    7200 seconds audio/day
 vision          30 req/min  14,400 req/day
 """
 
-import os, json, requests
+import os, re, json, threading, requests
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -32,10 +32,50 @@ GROQ_API_BASE = "https://api.groq.com/openai/v1"
 
 # ── model names ───────────────────────────────────────────────────────────────
 # Default to active Groq models; can be overridden via environment variables.
-MODEL_TEXT   = os.getenv("GROQ_MODEL_TEXT", "openai/gpt-oss-120b")
+MODEL_TEXT     = os.getenv("GROQ_MODEL_TEXT", "openai/gpt-oss-120b")
 MODEL_FALLBACK = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
-MODEL_VISION = os.getenv("GROQ_MODEL_VISION", "meta-llama/llama-4-scout-17b-16e-instruct")
-MODEL_AUDIO  = os.getenv("GROQ_MODEL_AUDIO", "whisper-large-v3")
+MODEL_SAFETY   = "llama-3.3-70b-versatile"
+MODEL_VISION   = os.getenv("GROQ_MODEL_VISION", "meta-llama/llama-4-scout-17b-16e-instruct")
+MODEL_AUDIO    = os.getenv("GROQ_MODEL_AUDIO", "whisper-large-v3")
+
+_thread_local = threading.local()
+
+_SECRET_PATTERNS = [
+    re.compile(r"gsk_[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"tvly-[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"AIza[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"(?i)Bearer\s+[A-Za-z0-9._\-]{12,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+]
+
+_SENSITIVE_ENV_VARS = (
+    "GROQ_API_KEY",
+    "TAVILY_API_KEY",
+    "GOOGLE_CLOUD_VISION_KEY",
+    "FIREBASE_CREDENTIALS_JSON_CONTENT",
+)
+
+
+def scrub_secrets(text: str) -> str:
+    """Redact API keys, bearer tokens, and private keys from error or log strings."""
+    if not text:
+        return ""
+    out = str(text)
+    for var in _SENSITIVE_ENV_VARS:
+        val = os.getenv(var, "")
+        if val and len(val) >= 8 and val in out:
+            out = out.replace(val, "[REDACTED]")
+    for pat in _SECRET_PATTERNS:
+        out = pat.sub("[REDACTED]", out)
+    return out
+
+
+def _get_session() -> requests.Session:
+    sess = getattr(_thread_local, "session", None)
+    if sess is None:
+        sess = requests.Session()
+        _thread_local.session = sess
+    return sess
 
 
 class MissingAPIKeyError(RuntimeError):
@@ -73,14 +113,19 @@ def chat(
     """
     Send a chat completion request to Groq.
     Returns the text content of the first choice.
-    Automatically retries with MODEL_FALLBACK if the primary model is rate-limited (429).
+    Automatically retries with fallback models on 429/502/503/504 or deprecated model errors.
     """
     active_model = model or os.getenv("GROQ_MODEL_TEXT", MODEL_TEXT)
-    models_to_try = [active_model]
-    if MODEL_FALLBACK and MODEL_FALLBACK != active_model:
-        models_to_try.append(MODEL_FALLBACK)
+    fallback_env = os.getenv("GROQ_FALLBACK_MODEL", MODEL_FALLBACK)
+    models_to_try = []
+    for candidate in (active_model, fallback_env, MODEL_SAFETY):
+        if candidate and candidate not in models_to_try:
+            models_to_try.append(candidate)
 
+    session = _get_session()
     last_error = ""
+    api_key = _key()
+
     for idx, try_model in enumerate(models_to_try):
         payload = {
             "model":       try_model,
@@ -91,28 +136,43 @@ def chat(
         if response_format:
             payload["response_format"] = response_format
 
-        resp = requests.post(
-            f"{GROQ_API_BASE}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {_key()}",
-                "Content-Type":  "application/json",
-            },
-            json=payload,
-            timeout=60,
-        )
+        try:
+            resp = session.post(
+                f"{GROQ_API_BASE}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type":  "application/json",
+                },
+                json=payload,
+                timeout=60,
+            )
+        except requests.RequestException as exc:
+            last_error = scrub_secrets(f"Groq network error (model={try_model}): {exc}")
+            if idx < len(models_to_try) - 1:
+                continue
+            raise RuntimeError(last_error)
+
         if resp.ok:
-            return resp.json()["choices"][0]["message"]["content"]
+            data = resp.json()
+            choices = data.get("choices") or []
+            if not choices or "message" not in choices[0]:
+                raise ValueError("Groq returned an empty choices payload.")
+            return choices[0]["message"].get("content", "")
 
         try:
             detail = resp.json().get("error", {}).get("message", resp.text)
         except Exception:
             detail = resp.text
 
+        detail = scrub_secrets(str(detail))[:400]
         last_error = f"Groq API error {resp.status_code} (model={try_model}): {detail}"
+        should_fallback = (
+            resp.status_code in (429, 502, 503, 504)
+            or (resp.status_code in (400, 404) and any(k in detail.lower() for k in ("model", "decommission", "not found")))
+        )
+        if should_fallback and idx < len(models_to_try) - 1:
+            continue
         if resp.status_code == 429:
-            # If rate limited and we have a fallback model, try next model
-            if idx < len(models_to_try) - 1:
-                continue
             raise RateLimitError(last_error)
 
         raise RuntimeError(last_error)
@@ -130,4 +190,4 @@ def chat_json(messages: list[dict], **kwargs) -> dict | list:
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
-        raise ValueError(f"Groq returned invalid JSON: {e}\nRaw: {raw[:300]}")
+        raise ValueError(f"Groq returned invalid JSON: {e}\nRaw: {scrub_secrets(raw)[:300]}")

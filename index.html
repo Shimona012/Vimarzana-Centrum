@@ -15,19 +15,25 @@
   import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
-  // ── FILL IN YOUR FIREBASE WEB CONFIG HERE ──────────────────────────────────
-  // console.firebase.google.com → Project Settings → General → Your apps
-  // Click "</>" (web) to register a web app if you haven't, then copy the config
-  const firebaseConfig = {
-    apiKey: "AIzaSyBhf4Fp_3jvnQdL83Gk1eM6KMW4Zjj-lQ4",
-    authDomain: "investigator-2dcd6.firebaseapp.com",
-    projectId: "investigator-2dcd6",
-    storageBucket: "investigator-2dcd6.firebasestorage.app",
-    messagingSenderId: "792071665",
-    appId: "1:792071665:web:d6e681237007485b0b0850"
-  };
+  function _escMod(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
 
-  // ── END FILL IN ────────────────────────────────────────────────────────────
+  // Runtime Firebase Web Config (never hardcode API keys in Git)
+  let firebaseConfig = window.FIREBASE_CONFIG || null;
+  if (!firebaseConfig && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
+    try {
+      const cfgRes = await fetch("/config/public");
+      if (cfgRes.ok) {
+        const cfgData = await cfgRes.json();
+        if (cfgData && cfgData.configured && cfgData.firebase && cfgData.firebase.apiKey) {
+          firebaseConfig = cfgData.firebase;
+        }
+      }
+    } catch (e) {
+      console.warn("[Config] Runtime Firebase config unavailable, using Local Mode:", e);
+    }
+  }
 
   let fbApp = null;
   let fbAuth = null;
@@ -54,14 +60,16 @@
         const note = document.getElementById('googleConfigNote');
         const code = (err && err.code) || "";
         const msg = (err && err.message) || String(err);
+        const safeHost = _escMod(window.location.hostname);
+        const safeMsg  = _escMod(msg);
         if (code.includes("unauthorized-domain") || msg.includes("unauthorized-domain")) {
           if (note) {
             note.innerHTML = `
               <strong>⚠️ Domain Not Authorized in Firebase:</strong><br>
-              The domain <code>${window.location.hostname}</code> is not listed in your Firebase project's authorized OAuth domains.<br><br>
+              The domain <code>${safeHost}</code> is not listed in your Firebase project's authorized OAuth domains.<br><br>
               <strong>How to fix:</strong><br>
-              1. Open <a href="https://console.firebase.google.com" target="_blank" style="color:#7d5200;text-decoration:underline">Firebase Console</a> &gt; <em>Authentication</em> &gt; <em>Settings</em> &gt; <em>Authorized domains</em>.<br>
-              2. Add <code>${window.location.hostname}</code>.<br><br>
+              1. Open <a href="https://console.firebase.google.com" target="_blank" rel="noopener noreferrer" style="color:#7d5200;text-decoration:underline">Firebase Console</a> &gt; <em>Authentication</em> &gt; <em>Settings</em> &gt; <em>Authorized domains</em>.<br>
+              2. Add <code>${safeHost}</code>.<br><br>
               <strong>Or use Free Local Access now:</strong> Click <strong>"Start Free →"</strong> above for immediate full access with zero configuration!
             `;
             note.style.display = 'block';
@@ -71,7 +79,7 @@
         } else {
           if (note) {
             note.innerHTML = `
-              <strong>⚠️ Sign-In Note:</strong> ${msg}<br><br>
+              <strong>⚠️ Sign-In Note:</strong> ${safeMsg}<br><br>
               Click <strong>"Start Free →"</strong> above for instant local access without sign-in.
             `;
             note.style.display = 'block';
@@ -137,7 +145,17 @@
           const hBtn = document.getElementById('historyBtn');
           if (hBtn) hBtn.style.display = 'block';
         } else {
-          window.handleSignOut();
+          const params = new URLSearchParams(window.location.search);
+          if (params.get('case')) {
+            document.getElementById('loginScreen').style.display = 'none';
+            document.getElementById('appRoot').style.display     = 'block';
+            const ub = document.getElementById('userBadge');
+            if (ub) ub.style.display = 'none';
+          } else if (localStorage.getItem("vimarzana_local_user")) {
+            window.signInLocalUser(localStorage.getItem("vimarzana_local_user"));
+          } else {
+            window.handleSignOut();
+          }
         }
       });
     } catch (err) {
@@ -1764,7 +1782,20 @@ const API = (window.location.protocol === 'http:' || window.location.protocol ==
   ? window.location.origin
   : 'http://localhost:8000';
 
-// authFetch: wraps fetch() with Authorization header from Firebase token or Local User
+function getLocalSessionId() {
+  let sid = localStorage.getItem("vimarzana_local_session_id");
+  if (!sid || !/^[A-Za-z0-9_-]{8,64}$/.test(sid)) {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      sid = window.crypto.randomUUID();
+    } else {
+      sid = "sess-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+    localStorage.setItem("vimarzana_local_session_id", sid);
+  }
+  return sid;
+}
+
+// authFetch: wraps fetch() with Authorization header from Firebase token or isolated Local Session
 async function authFetch(url, options = {}) {
   const token = window._fbToken || null;
   const headers = { ...(options.headers || {}) };
@@ -1774,6 +1805,7 @@ async function authFetch(url, options = {}) {
     const localUser = localStorage.getItem("vimarzana_local_user") || "Local Investigator";
     headers['Authorization'] = `Bearer local-${encodeURIComponent(localUser)}`;
     headers['X-Local-User'] = encodeURIComponent(localUser);
+    headers['X-Local-Session'] = getLocalSessionId();
   }
   return fetch(url, { ...options, headers });
 }
@@ -1893,7 +1925,7 @@ function renderCase(d) {
 function renderCorkboard(pins) {
   const pc = {'red':'pin-red','blue':'pin-blue','green':'pin-green','amber':'pin-amber'};
   document.getElementById('corkPins').innerHTML = pins.map(p=>`
-    <div class="pin-item" style="transform:rotate(${p.rotation||0}deg)">
+    <div class="pin-item" style="transform:rotate(${Number(p.rotation)||0}deg)">
       <div class="pin ${pc[p.pin_color]||'pin-blue'}"></div>
       <div class="pin-label">${esc(p.label)}</div>
       <div style="font-size:11px;color:var(--ink2);line-height:1.4">${esc(p.text)}</div>
@@ -1905,11 +1937,11 @@ function renderPhotos(photos) {
   const pos = ['photo3','photo2','photo1'];
   const cards = document.getElementById('photoCards');
   if (!cards) return;
-  // reverse so photo1 (front) is rendered last = on top
   const items = photos.slice(0,3);
   cards.innerHTML = items.map((p,i) => {
-    const imgContent = p.image_url
-      ? `<img src="${esc(p.image_url)}" alt="${esc(p.label)}"
+    const imgUrl = safeUrl(p.image_url);
+    const imgContent = imgUrl
+      ? `<img src="${esc(imgUrl)}" alt="${esc(p.label)}"
               style="width:100%;height:55px;object-fit:contain;display:block;background:#f5f0e8"
               onerror="this.style.display='none'">`
       : `<div style="width:100%;height:55px;display:flex;align-items:center;justify-content:center;background:var(--paper3);font-size:22px">${esc(p.icon)}</div>`;
@@ -1926,10 +1958,14 @@ function renderStickies(notes) {
   stack.innerHTML = '';
   stack.style.position = 'relative';
   notes.forEach((s,i) => {
+    const bgCol = safeColor(s.color, '#f5e96a');
+    const txtCol = safeColor(s.text_color, '#3a3000');
+    const pinCol = safeColor(s.pin_color, '#c0392b');
+    const rot = Number(s.rotation) || 0;
     const el = document.createElement('div');
     el.className = 'sticky';
-    el.style.cssText = `background:${s.color};color:${s.text_color};top:${i*28}px;left:0px;z-index:${notes.length-i};--rot:${s.rotation}deg;transform:rotate(${s.rotation}deg)`;
-    el.innerHTML = `<div class="sticky-pin-wrap"><div class="sticky-pushpin" style="background:radial-gradient(circle at 35% 35%,${lighten(s.pin_color)},${s.pin_color})"></div></div>${esc(s.text).replace(/\n/g,'<br>')}`;
+    el.style.cssText = `background:${bgCol};color:${txtCol};top:${i*28}px;left:0px;z-index:${notes.length-i};--rot:${rot}deg;transform:rotate(${rot}deg)`;
+    el.innerHTML = `<div class="sticky-pin-wrap"><div class="sticky-pushpin" style="background:radial-gradient(circle at 35% 35%,${lighten(pinCol)},${pinCol})"></div></div>${esc(s.text).replace(/\n/g,'<br>')}`;
     makeStickyDraggable(el, notes.length);
     stack.appendChild(el);
   });
@@ -2147,11 +2183,11 @@ function buildClaims(claims) {
   return `<div class="divider"><div class="div-line"></div><div class="div-label">What's being claimed</div><div class="div-line"></div></div>
   <div class="claims-list">${claims.map((c,i)=>`
     <div class="claim-card">
-      <div class="claim-num">Claim ${String(i+1).padStart(3,'0')} — Worth checking: ${c.priority}/10</div>
+      <div class="claim-num">Claim ${String(i+1).padStart(3,'0')} — Worth checking: ${Number(c.priority)||0}/10</div>
       <div class="claim-text">${esc(c.text)}</div>
       ${c.original_excerpt?`<div class="claim-original">"${esc(c.original_excerpt)}"</div>`:''}
       <div class="claim-meta">
-        <span class="claim-badge badge-${c.type}">${esc(typeLabel[c.type] || c.type)}</span>
+        <span class="claim-badge badge-${esc(c.type)}">${esc(typeLabel[c.type] || c.type)}</span>
         ${c.has_number?'<span class="claim-badge badge-statistical">has a number</span>':''}
         ${(c.entities||[]).map(e=>`<span class="claim-badge badge-entity">${esc(e)}</span>`).join('')}
       </div>
@@ -2167,15 +2203,16 @@ function buildEvidence(evidence) {
   <div class="evidence-grid" id="evidenceGrid">${evidence.map(e=>buildEvCard(e)).join('')}</div>`;
 }
 function buildEvCard(e) {
-  const dots=Array.from({length:5},(_,i)=>`<div class="ev-dot ${i<e.reliability?'filled':'empty'}"></div>`).join('');
-  const hasLink = e.source_url && e.source_url !== '#';
-  const urlHtml = hasLink
-    ? `<a href="${esc(e.source_url)}" target="_blank" rel="noopener noreferrer" class="ev-url-link" title="Open source in new tab">${esc(e.source_url)} ↗</a>`
+  const dots=Array.from({length:5},(_,i)=>`<div class="ev-dot ${i<(Number(e.reliability)||0)?'filled':'empty'}"></div>`).join('');
+  const cleanUrl = safeUrl(e.source_url);
+  const urlHtml = cleanUrl
+    ? `<a href="${esc(cleanUrl)}" target="_blank" rel="noopener noreferrer" class="ev-url-link" title="Open source in new tab">${esc(cleanUrl)} ↗</a>`
     : '';
-  return `<div class="ev-card ${e.stance}" data-stance="${e.stance}">
+  const stance = ['supporting','opposing','neutral'].includes(e.stance) ? e.stance : 'neutral';
+  return `<div class="ev-card ${stance}" data-stance="${stance}">
     <div class="ev-top">
       <div class="ev-source">${esc(e.source_name)}${e.date?` <span style="font-size:9px;color:var(--faded)">(${esc(e.date)})</span>`:''}</div>
-      <div class="ev-badge ${e.stance}">${e.stance}</div>
+      <div class="ev-badge ${stance}">${stance}</div>
     </div>
     <div class="ev-excerpt">${esc(e.excerpt)}</div>
     <div class="ev-footer">
@@ -2205,11 +2242,13 @@ function buildContradictions(cons) {
 function buildPerspectives(perspectives) {
   if (!perspectives.length) return '';
   return `<div class="divider"><div class="div-line"></div><div class="div-label">Perspective map</div><div class="div-line"></div></div>
-  <div class="perspective-map">${perspectives.map(p=>`
-    <div class="persp-card persp-${p.stance}">
-      <div class="persp-title">${p.stance.charAt(0).toUpperCase()+p.stance.slice(1)}</div>
+  <div class="perspective-map">${perspectives.map(p=>{
+    const stance = ['supporting','opposing','contextual'].includes(p.stance) ? p.stance : 'contextual';
+    return `<div class="persp-card persp-${stance}">
+      <div class="persp-title">${stance.charAt(0).toUpperCase()+stance.slice(1)}</div>
       ${(p.items||[]).map(item=>`<div class="persp-item">${esc(item.text)}<div class="persp-who">${esc(item.who)}</div></div>`).join('')}
-    </div>`).join('')}</div>`;
+    </div>`;
+  }).join('')}</div>`;
 }
 
 function buildConsensus(text) {
@@ -2257,7 +2296,8 @@ function buildSignature(d) {
     <div style="display:flex;flex-direction:column;gap:8px">
       <button class="new-btn" onclick="newInvestigation()">← New investigation</button>
       <button class="pdf-btn" id="pdfBtn" onclick="downloadPDF('${esc(d.case_id)}')">↓ Export PDF</button>
-      <button class="new-btn" id="reanalyzeBtn" onclick="reanalyzeCase('${esc(d.case_id)}')" style="margin-left:8px" title="Re-run this investigation with the latest AI prompt">↺ Re-investigate</button>
+      <button class="new-btn" id="reanalyzeBtn" onclick="reanalyzeCase('${esc(d.case_id)}')" title="Re-run this investigation with the latest AI prompt">↺ Re-investigate</button>
+      <button class="new-btn" id="shareBtn" onclick="shareCaseLink('${esc(d.case_id)}')" title="Create a public read-only link for this case">🔗 Share Case</button>
     </div>
     <div class="sig-inner">
       <div class="sig-line"></div>
@@ -2380,6 +2420,29 @@ async function downloadPDF(caseId) {
     if (btn) { btn.disabled = false; btn.textContent = '↓ Export PDF'; }
   }
 }
+async function shareCaseLink(caseId) {
+  const btn = document.getElementById('shareBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '…Sharing'; }
+  try {
+    const res = await authFetch(`${API}/history/${encodeURIComponent(caseId)}/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_public: true })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to generate share link');
+    }
+    const origin = window.location.origin + window.location.pathname;
+    const shareUrl = `${origin}?case=${encodeURIComponent(caseId)}`;
+    await navigator.clipboard.writeText(shareUrl);
+    showInfo('Share link copied to clipboard!');
+  } catch (e) {
+    showError(e.message || 'Failed to share case.');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔗 Share Case'; }
+  }
+}
 function newInvestigation() {
   caseData=null; currentPage=0; selectedFile=null;
   document.getElementById('input-text').value='';
@@ -2388,6 +2451,14 @@ function newInvestigation() {
   showScreen('landing'); // historyBtn stays visible on landing (only hidden during loading)
 }
 function esc(s) { if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function safeUrl(u) {
+  if (!u || typeof u !== 'string') return '';
+  const trimmed = u.trim();
+  return /^https?:\/\/[^\s<>"']+$/i.test(trimmed) ? trimmed : '';
+}
+function safeColor(c, fallback) {
+  return /^#[0-9a-fA-F]{3,8}$/.test(String(c || '').trim()) ? String(c).trim() : fallback;
+}
 function fallbackExhibit(icon, exhibit) {
   return `<div class="lb-img-grid"></div>
     <span style="font-size:52px;z-index:2;position:relative">${esc(icon)}</span>
@@ -2560,17 +2631,25 @@ function searchHistory(val) {
 /* ================================================================
    REAL IMAGES IN LIGHTBOX
    ================================================================ */
+function handleLbImgError(img) {
+  if (!caseData || !caseData.photos) return;
+  const p = caseData.photos[lbCurrent];
+  if (p && img && img.parentElement) {
+    img.parentElement.innerHTML = fallbackExhibit(p.icon, p.exhibit);
+  }
+}
+
 function updateLightbox() {
   if (!caseData) return;
   const photos=caseData.photos, p=photos[lbCurrent];
+  const imgUrl = safeUrl(p.image_url);
+  const srcLabel = imgUrl ? 'Wikimedia Commons (CC license)' : '';
 
-  const srcLabel = p.image_url ? 'Wikimedia Commons (CC license)' : '';
-
-  const imgContent = p.image_url
-    ? `<img class="lb-real-img" src="${esc(p.image_url)}"
+  const imgContent = imgUrl
+    ? `<img class="lb-real-img" src="${esc(imgUrl)}"
            alt="${esc(p.label)}"
            style="width:100%;height:100%;object-fit:contain;position:absolute;inset:0;background:#111"
-           onerror="this.parentElement.innerHTML=fallbackExhibit(${JSON.stringify(p.icon)},${JSON.stringify(p.exhibit)})">
+           onerror="handleLbImgError(this)">
        <div class="lb-img-overlay">
          <div class="lb-img-src">${srcLabel}${p.image_query ? ' · query: ' + esc(p.image_query) : ''}</div>
        </div>`
@@ -2846,9 +2925,32 @@ document.addEventListener('keydown', (e) => {
 /* ================================================================
    INIT — runs once on page load
    ================================================================ */
+async function checkUrlParams() {
+  const params = new URLSearchParams(window.location.search);
+  const sharedCaseId = params.get('case');
+  if (sharedCaseId) {
+    showScreen('loading');
+    try {
+      const res = await fetch(`${API}/share/${encodeURIComponent(sharedCaseId)}`);
+      if (res.ok) {
+        const d = await res.json();
+        caseData = d;
+        renderCase(d);
+        showScreen('casefile');
+        return;
+      }
+    } catch(e) {
+      console.error('Failed to load shared case:', e);
+    }
+    showScreen('landing');
+    showError('Could not load shared case. It may be private or deleted.');
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const hBtn = document.getElementById('historyBtn');
   if (hBtn) hBtn.style.display = 'block';
+  checkUrlParams();
 });
 </script>
 

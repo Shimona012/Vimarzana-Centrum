@@ -39,6 +39,8 @@ class Claim:
     entities: list[str]             # named people / orgs / places
     has_number: bool
     priority: int                   # 1-10
+    score: int = 50                 # 0-100 individual credibility score
+    verdict: str = "Unverified"     # individual claim verdict
 
 
 @dataclass
@@ -85,6 +87,9 @@ class Photo:
     caption: str
     icon: str                       # emoji placeholder e.g. "📄"
     exhibit: str                    # e.g. "EXHIBIT A"
+    search_query: str = ""          # 2-4 word query tailored for this exhibit
+    image_url: str | None = None
+    image_query: str = ""
 
 
 @dataclass
@@ -143,30 +148,32 @@ class CaseFile:
     #         "contradictions" | "perspectives" | "consensus" |
     #         "follow_up" | "signature"
     pages: list[dict]
+    is_public: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "CaseFile":
-        d["credibility"]   = CredibilityScore(**d["credibility"])
-        d["claims"]        = [Claim(**c) for c in d["claims"]]
-        d["evidence"]      = [EvidenceItem(**e) for e in d["evidence"]]
-        d["contradictions"]= [Contradiction(**c) for c in d["contradictions"]]
-        d["perspectives"]  = [PerspectiveGroup(**p) for p in d["perspectives"]]
-        d["sticky_notes"]  = [StickyNote(**s) for s in d["sticky_notes"]]
-        d["photos"]        = [Photo(**p) for p in d["photos"]]
-        d["corkboard_pins"]= [CorkboardPin(**p) for p in d["corkboard_pins"]]
-        d["follow_up_questions"] = [FollowUpQuestion(**q) for q in d["follow_up_questions"]]
-        return cls(**d)
+        c = dict(d)
+        c["credibility"]   = CredibilityScore(**{k: v for k, v in c.get("credibility", {}).items() if k in CredibilityScore.__dataclass_fields__})
+        c["claims"]        = [Claim(**{k: v for k, v in item.items() if k in Claim.__dataclass_fields__}) for item in c.get("claims", [])]
+        c["evidence"]      = [EvidenceItem(**{k: v for k, v in item.items() if k in EvidenceItem.__dataclass_fields__}) for item in c.get("evidence", [])]
+        c["contradictions"]= [Contradiction(**{k: v for k, v in item.items() if k in Contradiction.__dataclass_fields__}) for item in c.get("contradictions", [])]
+        c["perspectives"]  = [PerspectiveGroup(**{k: v for k, v in item.items() if k in PerspectiveGroup.__dataclass_fields__}) for item in c.get("perspectives", [])]
+        c["sticky_notes"]  = [StickyNote(**{k: v for k, v in item.items() if k in StickyNote.__dataclass_fields__}) for item in c.get("sticky_notes", [])]
+        c["photos"]        = [Photo(**{k: v for k, v in item.items() if k in Photo.__dataclass_fields__}) for item in c.get("photos", [])]
+        c["corkboard_pins"]= [CorkboardPin(**{k: v for k, v in item.items() if k in CorkboardPin.__dataclass_fields__}) for item in c.get("corkboard_pins", [])]
+        c["follow_up_questions"] = [FollowUpQuestion(**{k: v for k, v in item.items() if k in FollowUpQuestion.__dataclass_fields__}) for item in c.get("follow_up_questions", [])]
+        return cls(**{k: v for k, v in c.items() if k in cls.__dataclass_fields__})
 
 
 # ── factory ───────────────────────────────────────────────────────────────────
 
 def new_case_id() -> str:
-    n = str(uuid.uuid4().int)[:4]
+    n = uuid.uuid4().hex[:4].upper()
     y = datetime.datetime.now().year
-    return f"INV-{y}-{n.zfill(4)}"
+    return f"INV-{y}-{n}"
 
 def now_iso() -> str:
     return datetime.datetime.now().strftime("%d %b %Y %H:%M")

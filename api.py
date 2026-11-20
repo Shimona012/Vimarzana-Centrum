@@ -1,32 +1,41 @@
 """
 vimarzana_centrum / api.py
 ==========================
-Full pipeline: ingest → investigate → generate → save → return
+Full pipeline: ingest -> investigate -> generate -> save -> return
 
 Endpoints
 ---------
-GET  /health
-POST /analyze          text or URL
-POST /analyze/file     any file upload
-GET  /history          list past cases
-GET  /history/{id}     reopen a specific case
-DELETE /history/{id}   delete a case
-GET  /history/stats    summary stats
-POST /reanalyze/{id}   re-run pipeline on saved case
-GET  /export/{id}      download PDF
-GET  /export/{id}/debug  PDF debug (returns error as JSON)
+GET  /                      Main investigative UI (index.html)
+GET  /wattback              Alternate FX UI (index_wattback_fx.html)
+GET  /config/public         Runtime public web config (never secrets)
+GET  /health                Service & dependency health status
+POST /analyze               Analyze text, URL(s), or YouTube link
+POST /analyze/file          Analyze uploaded document/image/audio/video (max 25MB)
+POST /transcribe            Transcribe audio/video before investigation (max 25MB)
+GET  /history               List past cases for current user
+GET  /history/stats         Summary stats for current user
+GET  /history/{id}          Reopen a specific case owned by current user
+DELETE /history/{id}        Delete a case owned by current user
+POST /history/{id}/share    Toggle public read-only sharing for an owned case
+GET  /share/{id}            Read-only view of an explicitly shared public case
+POST /reanalyze/{id}        Re-run pipeline on saved case
+GET  /export/{id}           Download PDF dossier
+GET  /export/{id}/debug     PDF diagnostic status
 
 Run:
     uvicorn api:app --reload --port 8000
 """
 
-import os, traceback
+import asyncio
+import os
+import re
+import traceback
 from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, File, Query, Request
 from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
@@ -35,6 +44,8 @@ from slowapi.errors import RateLimitExceeded
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
+MAX_FILE_BYTES = 25 * 1024 * 1024  # 25MB upload limit
+_CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["200/hour"])
 
@@ -42,30 +53,73 @@ from ingestion import ingest, ingest_youtube, _is_youtube
 from case_generator import generate_case_file
 from investigation import investigate_claims
 from image_fetcher import fetch_exhibit_images
-from history import init_db, save_case, list_cases, get_case, delete_case, get_stats
+from history import (
+    init_db, save_case, list_cases, get_case, get_public_case,
+    set_case_public, delete_case, get_stats,
+)
 from pdf_export import export_pdf
 from multi_source import detect_multi_source, ingest_multi
-from groq_client import MissingAPIKeyError, RateLimitError
+from groq_client import MissingAPIKeyError, RateLimitError, scrub_secrets
 from auth import get_current_user, _firebase_ready
+
+
+def _safe_error_msg(exc: Exception, fallback: str = "Internal server error.") -> str:
+    msg = scrub_secrets(str(exc)).strip()
+    return msg[:400] if msg else fallback
+
+
+def _valid_case_id(case_id: str) -> bool:
+    return bool(case_id and _CASE_ID_RE.match(case_id))
+
+
+def _sanitize_case_response(case_dict: dict) -> dict:
+    """Return a clean client-facing case dictionary without internal user/source metadata."""
+    return {k: v for k, v in case_dict.items() if k not in ("_user_id", "_source_text")}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
+    await asyncio.to_thread(init_db)
     yield
 
 
-app = FastAPI(title="Vimarzana Centrum", version="13.0.0", lifespan=lifespan)
+disable_docs = os.getenv("DISABLE_OPENAPI_DOCS", "").strip().lower() in ("1", "true", "yes")
+app = FastAPI(
+    title="Vimarzana Centrum",
+    version="13.2.0",
+    lifespan=lifespan,
+    docs_url=None if disable_docs else "/docs",
+    redoc_url=None if disable_docs else "/redoc",
+    openapi_url=None if disable_docs else "/openapi.json",
+)
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "*")
+origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()] or ["*"]
+is_wildcard_cors = "*" in origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=origins,
+    allow_credentials=not is_wildcard_cors,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Local-User", "X-Local-Session"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    )
+    return response
 
 
 # ── frontend & static assets ──────────────────────────────────────────────────
@@ -75,7 +129,16 @@ async def root():
     index_path = BASE_DIR / "index.html"
     if index_path.exists():
         return FileResponse(index_path, media_type="text/html")
-    return {"message": "Vimarzana Centrum API is active", "version": "13.0.0"}
+    return {"message": "Vimarzana Centrum API is active", "version": "13.2.0"}
+
+
+@app.get("/wattback")
+async def serve_wattback_fx_ui():
+    """Serve the experimental WattBack-inspired animation UI."""
+    index_path = BASE_DIR / "index_wattback_fx.html"
+    if index_path.exists():
+        return FileResponse(index_path, media_type="text/html")
+    return JSONResponse(status_code=404, content={"error": "WattBack UI not found."})
 
 
 @app.get("/logo1.png")
@@ -99,85 +162,94 @@ async def get_logo2():
     return JSONResponse(status_code=404, content={"error": "Logo 2 not found."})
 
 
-async def _auth(request: Request):
-    try:
-        user = await get_current_user(request)
-        return user, None
-    except Exception as e:
-        resp = getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-        return None, resp
+@app.get("/config/public")
+@limiter.limit("60/minute")
+async def public_config(request: Request):
+    """Return runtime public Firebase web configuration (only if explicitly set in env)."""
+    web_key = os.getenv("FIREBASE_WEB_API_KEY", "").strip()
+    if not web_key:
+        return JSONResponse(content={"configured": False, "firebase": None})
+    return JSONResponse(content={
+        "configured": True,
+        "firebase": {
+            "apiKey":            web_key,
+            "authDomain":        os.getenv("FIREBASE_WEB_AUTH_DOMAIN", ""),
+            "projectId":         os.getenv("FIREBASE_WEB_PROJECT_ID", ""),
+            "storageBucket":     os.getenv("FIREBASE_WEB_STORAGE_BUCKET", ""),
+            "messagingSenderId": os.getenv("FIREBASE_WEB_MESSAGING_SENDER_ID", ""),
+            "appId":             os.getenv("FIREBASE_WEB_APP_ID", ""),
+        },
+    })
+
 
 @app.get("/health")
 def health():
     tavily_set = bool(os.getenv("TAVILY_API_KEY"))
     groq_set   = bool(os.getenv("GROQ_API_KEY"))
     fb_ready   = _firebase_ready()
+    strict     = os.getenv("REQUIRE_FIREBASE_AUTH", "").strip().lower() in ("1", "true", "yes")
+    auth_mode  = "firebase_strict" if (fb_ready and strict) else ("firebase" if fb_ready else "local_bypass")
     return {
         "status":    "ok",
-        "version":   "13.0.0",
+        "version":   "13.2.0",
         "groq":      "configured" if groq_set   else "MISSING — set GROQ_API_KEY",
         "tavily":    "configured" if tavily_set else "optional — set TAVILY_API_KEY for real evidence",
         "firebase":  "connected"  if fb_ready   else "not configured (using SQLite fallback)",
-        "auth_mode": "firebase"   if fb_ready   else "local_bypass",
+        "auth_mode": auth_mode,
     }
 
 
 # ── full pipeline ─────────────────────────────────────────────────────────────
 
-async def _run_pipeline(text: str, source_type: str, source_label: str, user_id: str = "local-user") -> dict:
+def _run_pipeline_sync(
+    text: str,
+    source_type: str,
+    source_label: str,
+    user_id: str = "local-user",
+    case_id_override: str | None = None,
+    preserve_public: bool = False,
+) -> dict:
     """
-    Shared pipeline for all /analyze endpoints.
-
-    Steps:
-      1. Generate base CaseFile from Groq (claims, structure, AI evidence)
-      2. If Tavily key set: fetch real web evidence, merge into case
-      3. Fetch real images for exhibits (Wikimedia / Wikipedia)
-      4. Save to history
-      5. Return final CaseFile dict
+    Synchronous pipeline executed inside a worker thread via asyncio.to_thread.
     """
-
-    # ── Step 1: base case generation ─────────────────────────────────────────
     case = generate_case_file(
         text         = text,
         source_type  = source_type,
         source_label = source_label,
     )
     case_dict = case.to_dict()
+    if case_id_override:
+        case_dict["case_id"] = case_id_override
+    if preserve_public:
+        case_dict["is_public"] = True
 
-    # store original source text so re-analysis can replay without re-ingestion
-    case_dict["_source_text"]  = text[:50000]   # cap at 50k chars
+    # store original source text server-side so re-analysis can replay without re-ingestion
+    case_dict["_source_text"]  = text[:50000]
     case_dict["_source_type"]  = source_type
     case_dict["_source_label"] = source_label
     case_dict["_user_id"]      = user_id
 
-    # ── Step 2: real web evidence (Tavily) ────────────────────────────────────
+    # Step 2: real web evidence (Tavily)
     if os.getenv("TAVILY_API_KEY"):
         invest_result = investigate_claims(
             claims         = case_dict["claims"],
             dominant_topic = case_dict["dominant_topic"],
         )
         if not invest_result["error"] and invest_result["evidence"]:
-            # merge real evidence in — real sources take priority, keep AI
-            # generated ones that aren't duplicated by URL
             real_urls = {e["source_url"] for e in invest_result["evidence"]}
             ai_only   = [e for e in case_dict["evidence"]
-                         if e.get("source_url","#") not in real_urls]
-            # real evidence first, then non-duplicate AI evidence, cap at 10
+                         if e.get("source_url", "#") not in real_urls]
             merged = invest_result["evidence"] + ai_only
             case_dict["evidence"] = merged[:10]
-            # re-index IDs
             for i, ev in enumerate(case_dict["evidence"]):
                 ev["id"] = f"ev_{i+1:03d}"
-            # store search metadata
             case_dict["search_meta"] = invest_result["search_meta"]
 
-    # ── Step 3: real images ───────────────────────────────────────────────────
+    # Step 3: real images
     if case_dict.get("photos"):
-        # collect all named entities from claims for better image queries
         all_entities = []
         for claim in case_dict.get("claims", []):
             all_entities.extend(claim.get("entities", []))
-        # deduplicate, keep order
         seen_ents = set()
         unique_entities = []
         for e in all_entities:
@@ -193,16 +265,36 @@ async def _run_pipeline(text: str, source_type: str, source_label: str, user_id:
         )
         case_dict["photos"] = enriched
 
-    # ── Step 4: save to history ───────────────────────────────────────────────
+    # Step 4: save to history
     save_case(case_dict, user_id)
 
     return case_dict
 
 
+async def _run_pipeline(
+    text: str,
+    source_type: str,
+    source_label: str,
+    user_id: str = "local-user",
+    case_id_override: str | None = None,
+    preserve_public: bool = False,
+) -> dict:
+    return await asyncio.to_thread(
+        _run_pipeline_sync,
+        text,
+        source_type,
+        source_label,
+        user_id,
+        case_id_override,
+        preserve_public,
+    )
+
+
 # ── endpoints ─────────────────────────────────────────────────────────────────
 
 class TextRequest(BaseModel):
-    source: str
+    source: str = Field(..., max_length=100_000)
+
 
 @app.post("/analyze")
 @limiter.limit("10/minute")
@@ -210,16 +302,16 @@ async def analyze_text(req: TextRequest, request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
     source = req.source.strip()
     if not source:
         return JSONResponse(status_code=400, content={"error": "Empty input."})
     if detect_multi_source(source):
-        ingested = ingest_multi(source)
+        ingested = await asyncio.to_thread(ingest_multi, source)
     elif _is_youtube(source):
-        ingested = ingest_youtube(source)
+        ingested = await asyncio.to_thread(ingest_youtube, source)
     else:
-        ingested = ingest(source)
+        ingested = await asyncio.to_thread(ingest, source)
     if ingested["error"]:
         return JSONResponse(status_code=422, content={"error": ingested["error"]})
     try:
@@ -231,16 +323,58 @@ async def analyze_text(req: TextRequest, request: Request):
         )
         if ingested.get("sources"):
             result["multi_sources"] = [
-                {"label": s.get("source_label",""), "type": s.get("source_type","")}
+                {"label": s.get("source_label", ""), "type": s.get("source_type", "")}
                 for s in ingested["sources"]
             ]
-        return JSONResponse(content=result)
+            await asyncio.to_thread(save_case, result, user["uid"])
+        return JSONResponse(content=_sanitize_case_response(result))
     except MissingAPIKeyError as e:
-        return JSONResponse(status_code=503, content={"error": str(e)})
+        return JSONResponse(status_code=503, content={"error": _safe_error_msg(e)})
     except RateLimitError as e:
-        return JSONResponse(status_code=429, content={"error": str(e)})
+        return JSONResponse(status_code=429, content={"error": _safe_error_msg(e)})
     except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        return JSONResponse(status_code=500, content={"error": _safe_error_msg(e)})
+
+
+async def _read_bounded_upload(file: UploadFile) -> tuple[bytes | None, JSONResponse | None]:
+    """Read upload in chunks, aborting early with 413 if it exceeds MAX_FILE_BYTES."""
+    chunks = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_BYTES:
+            return None, JSONResponse(status_code=413, content={"error": "File exceeds 25MB limit."})
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    if not data:
+        return None, JSONResponse(status_code=422, content={"error": "Uploaded file is empty."})
+    return data, None
+
+
+@app.post("/transcribe")
+@limiter.limit("20/minute")
+async def transcribe_audio_file(request: Request, file: UploadFile = File(...)):
+    """Transcribe audio or video before investigation so user can review and edit."""
+    try:
+        await get_current_user(request)
+    except Exception as e:
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+
+    data, err_resp = await _read_bounded_upload(file)
+    if err_resp is not None:
+        return err_resp
+
+    ingested = await asyncio.to_thread(ingest, data, source_type="file", filename=file.filename or "")
+    if ingested["error"]:
+        return JSONResponse(status_code=422, content={"error": ingested["error"]})
+    return JSONResponse(content={
+        "text":         ingested["text"],
+        "source_label": file.filename or "audio",
+        "source_type":  ingested.get("source_type", "audio"),
+    })
 
 
 @app.post("/analyze/file")
@@ -249,61 +383,69 @@ async def analyze_file(request: Request, file: UploadFile = File(...)):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    data = await file.read()
-    if not data:
-        return JSONResponse(status_code=422, content={"error": "Uploaded file is empty."})
-    ingested = ingest(data, source_type="file", filename=file.filename)
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+
+    data, err_resp = await _read_bounded_upload(file)
+    if err_resp is not None:
+        return err_resp
+
+    ingested = await asyncio.to_thread(ingest, data, source_type="file", filename=file.filename or "")
     if ingested["error"]:
         return JSONResponse(status_code=422, content={"error": ingested["error"]})
     try:
         result = await _run_pipeline(
             text         = ingested["text"],
             source_type  = ingested["source_type"],
-            source_label = ingested["source_label"] or file.filename,
+            source_label = ingested["source_label"] or file.filename or "Uploaded file",
             user_id      = user["uid"],
         )
-        return JSONResponse(content=result)
+        return JSONResponse(content=_sanitize_case_response(result))
     except MissingAPIKeyError as e:
-        return JSONResponse(status_code=503, content={"error": str(e)})
+        return JSONResponse(status_code=503, content={"error": _safe_error_msg(e)})
     except RateLimitError as e:
-        return JSONResponse(status_code=429, content={"error": str(e)})
+        return JSONResponse(status_code=429, content={"error": _safe_error_msg(e)})
     except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        return JSONResponse(status_code=500, content={"error": _safe_error_msg(e)})
 
 
 # ── PDF export ────────────────────────────────────────────────────────────────
 
 @app.get("/export/{case_id}/debug")
+@limiter.limit("10/minute")
 async def export_case_pdf_debug(case_id: str, request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    case = get_case(case_id, user["uid"])
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    case = await asyncio.to_thread(get_case, case_id, user["uid"])
     if not case:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
     try:
-        pdf_bytes = export_pdf(case)
+        pdf_bytes = await asyncio.to_thread(export_pdf, case)
         return JSONResponse(content={"ok": True, "size_bytes": len(pdf_bytes)})
     except Exception as e:
-        return JSONResponse(status_code=200, content={
-            "ok": False, "error": str(e),
-            "traceback": traceback.format_exc(),
-        })
+        payload = {"ok": False, "error": _safe_error_msg(e)}
+        if os.getenv("ENABLE_DEBUG_TRACEBACK", "").strip().lower() == "true":
+            payload["traceback"] = scrub_secrets(traceback.format_exc())
+        return JSONResponse(status_code=500, content=payload)
 
 
 @app.get("/export/{case_id}")
+@limiter.limit("30/minute")
 async def export_case_pdf(case_id: str, request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    case = get_case(case_id, user["uid"])
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    case = await asyncio.to_thread(get_case, case_id, user["uid"])
     if not case:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
     try:
-        pdf_bytes = export_pdf(case)
+        pdf_bytes = await asyncio.to_thread(export_pdf, case)
         filename  = f"vimarzana-{case_id}.pdf"
         return Response(
             content    = pdf_bytes,
@@ -311,62 +453,104 @@ async def export_case_pdf(case_id: str, request: Request):
             headers    = {
                 "Content-Disposition": f'attachment; filename="{filename}"',
                 "Content-Length":      str(len(pdf_bytes)),
-            }
+            },
         )
     except Exception as e:
-        traceback.print_exc()
-        return JSONResponse(status_code=500, content={"error": f"PDF export failed: {e}"})
+        return JSONResponse(status_code=500, content={"error": f"PDF export failed: {_safe_error_msg(e)}"})
+
+
+# ── shareable case links ──────────────────────────────────────────────────────
+
+class ShareRequest(BaseModel):
+    is_public: bool = True
+
+
+@app.post("/history/{case_id}/share")
+@limiter.limit("30/minute")
+async def share_case(case_id: str, req: ShareRequest, request: Request):
+    try:
+        user = await get_current_user(request)
+    except Exception as e:
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    ok = await asyncio.to_thread(set_case_public, case_id, req.is_public, user["uid"])
+    if not ok:
+        return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
+    return JSONResponse(content={"case_id": case_id, "is_public": req.is_public, "share_path": f"/share/{case_id}"})
+
+
+@app.get("/share/{case_id}")
+@limiter.limit("60/minute")
+async def get_shared_case(case_id: str, request: Request):
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    case = await asyncio.to_thread(get_public_case, case_id)
+    if not case:
+        return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found or is private."})
+    return JSONResponse(content=_sanitize_case_response(case))
 
 
 # ── history endpoints ─────────────────────────────────────────────────────────
 
 @app.get("/history")
+@limiter.limit("60/minute")
 async def history_list(
     request:  Request,
     limit:    int        = Query(20, ge=1, le=100),
     offset:   int        = Query(0,  ge=0),
-    category: str | None = Query(None),
-    search:   str | None = Query(None),
+    category: str | None = Query(None, max_length=60),
+    search:   str | None = Query(None, max_length=120),
 ):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    return JSONResponse(content=list_cases(
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    data = await asyncio.to_thread(
+        list_cases,
         limit=limit, offset=offset,
         category=category, search=search,
         user_id=user["uid"],
-    ))
+    )
+    return JSONResponse(content=data)
 
 
 @app.get("/history/stats")
+@limiter.limit("60/minute")
 async def history_stats(request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    return JSONResponse(content=get_stats(user["uid"]))
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    stats = await asyncio.to_thread(get_stats, user["uid"])
+    return JSONResponse(content=stats)
 
 
 @app.get("/history/{case_id}")
+@limiter.limit("60/minute")
 async def history_get(case_id: str, request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    case = get_case(case_id, user["uid"])
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    case = await asyncio.to_thread(get_case, case_id, user["uid"])
     if not case:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
-    return JSONResponse(content=case)
+    return JSONResponse(content=_sanitize_case_response(case))
 
 
 @app.delete("/history/{case_id}")
+@limiter.limit("30/minute")
 async def history_delete(case_id: str, request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    ok = delete_case(case_id, user["uid"])
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    ok = await asyncio.to_thread(delete_case, case_id, user["uid"])
     if not ok:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
     return JSONResponse(content={"deleted": case_id})
@@ -380,31 +564,33 @@ async def reanalyze(case_id: str, request: Request):
     try:
         user = await get_current_user(request)
     except Exception as e:
-        return getattr(e, "response", JSONResponse(status_code=401, content={"error": str(e)}))
-    case = get_case(case_id, user["uid"])
+        return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
+    if not _valid_case_id(case_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
+    case = await asyncio.to_thread(get_case, case_id, user["uid"])
     if not case:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
     source_text  = case.get("_source_text", "")
     source_type  = case.get("_source_type", "text")
     source_label = case.get("_source_label", case.get("source_label", ""))
     if not source_text:
-        return JSONResponse(status_code=422, content={"error":
+        return JSONResponse(status_code=422, content={"error": (
             "This case was saved before re-analysis was supported. "
-            "Please run a fresh investigation instead."})
+            "Please run a fresh investigation instead."
+        )})
     try:
         result = await _run_pipeline(
-            text         = source_text,
-            source_type  = source_type,
-            source_label = source_label,
-            user_id      = user["uid"],
+            text             = source_text,
+            source_type      = source_type,
+            source_label     = source_label,
+            user_id          = user["uid"],
+            case_id_override = case_id,
+            preserve_public  = bool(case.get("is_public", False)),
         )
-        result["case_id"] = case_id
-        save_case(result, user["uid"])
-        return JSONResponse(content=result)
+        return JSONResponse(content=_sanitize_case_response(result))
     except MissingAPIKeyError as e:
-        return JSONResponse(status_code=503, content={"error": str(e)})
+        return JSONResponse(status_code=503, content={"error": _safe_error_msg(e)})
     except RateLimitError as e:
-        return JSONResponse(status_code=429, content={"error": str(e)})
+        return JSONResponse(status_code=429, content={"error": _safe_error_msg(e)})
     except Exception as e:
-        traceback.print_exc()
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        return JSONResponse(status_code=500, content={"error": _safe_error_msg(e)})

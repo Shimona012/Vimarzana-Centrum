@@ -58,14 +58,122 @@ GROQ_API_KEY     Groq Whisper API — faster transcription (free: 28hr audio/day
 ASSEMBLY_AI_KEY  AssemblyAI — better speaker diarisation (free: 5hr/month)
 """
 
-import os, re, base64, mimetypes, io, tempfile, subprocess
+import os, re, base64, mimetypes, io, tempfile, subprocess, ipaddress, socket, zipfile
 from pathlib import Path
+from urllib.parse import urlparse, urljoin
 
 import requests
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
 load_dotenv()
+
+MAX_URL_BYTES = 5 * 1024 * 1024       # 5 MB download cap for remote web pages
+MAX_ARCHIVE_BYTES = 50 * 1024 * 1024  # 50 MB total uncompressed cap for ZIP-based docs
+MAX_ARCHIVE_ENTRIES = 1000
+MAX_IMAGE_PIXELS = 40_000_000         # 40 MP decompression bomb guard
+
+
+def _is_blocked_ip(ip_obj) -> bool:
+    """Return True if IP address is internal, loopback, link-local, or otherwise unsafe for SSRF."""
+    if (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+        or ip_obj.is_reserved
+    ):
+        return True
+    # CGNAT 100.64.0.0/10
+    if isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in ipaddress.ip_network("100.64.0.0/10"):
+        return True
+    return False
+
+
+def validate_safe_url(url: str) -> str:
+    """
+    Validate an external URL against SSRF rules.
+    Allows only http/https with resolvable public IP addresses and no embedded credentials.
+    Raises ValueError on unsafe or malformed URLs.
+    """
+    if not url or not isinstance(url, str):
+        raise ValueError("Empty URL.")
+    clean = url.strip()
+    parsed = urlparse(clean)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {parsed.scheme or 'none'}")
+    if parsed.username or parsed.password:
+        raise ValueError("URLs with embedded credentials are not allowed.")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("URL is missing a hostname.")
+
+    host_lower = host.lower().rstrip(".")
+    if host_lower in ("localhost", "localhost.localdomain") or host_lower.endswith(".local") or host_lower.endswith(".internal"):
+        raise ValueError(f"Blocked internal hostname: {host}")
+
+    # Direct IP literal check first
+    try:
+        ip_lit = ipaddress.ip_address(host.split("%")[0])
+        if _is_blocked_ip(ip_lit):
+            raise ValueError(f"Blocked private or restricted IP address: {host}")
+        return clean
+    except ValueError as e:
+        if "Blocked" in str(e):
+            raise
+
+    # Resolve DNS and check every returned address
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise ValueError(f"Could not resolve hostname '{host}': {e}")
+
+    if not infos:
+        raise ValueError(f"No network addresses resolved for '{host}'.")
+
+    for _, _, _, _, sockaddr in infos:
+        ip_str = sockaddr[0].split("%")[0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            raise ValueError(f"Invalid resolved IP address: {ip_str}")
+        if _is_blocked_ip(ip_obj):
+            raise ValueError(f"Blocked private or restricted IP address ({ip_str}) for host '{host}'.")
+
+    return clean
+
+
+def _validate_zip_archive(data: bytes) -> str | None:
+    """Guard against ZIP/decompression bombs in EPUB, DOCX, XLSX, PPTX files."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_ARCHIVE_ENTRIES:
+                return f"Archive has too many entries ({len(infos)} > {MAX_ARCHIVE_ENTRIES})."
+            total_uncompressed = 0
+            for info in infos:
+                if info.file_size > 25 * 1024 * 1024:
+                    return f"Archive entry '{info.filename}' exceeds 25MB uncompressed limit."
+                total_uncompressed += info.file_size
+                if total_uncompressed > MAX_ARCHIVE_BYTES:
+                    return "Archive uncompressed size exceeds 50MB safety limit."
+                if info.compress_size > 0 and info.file_size > 5 * 1024 * 1024:
+                    if (info.file_size / info.compress_size) > 100:
+                        return "Archive rejected due to suspicious compression ratio."
+    except zipfile.BadZipFile:
+        return "File is not a valid ZIP-based document."
+    except Exception as e:
+        return f"Archive validation failed: {e}"
+    return None
+
+
+def _safe_ext(filename: str, default: str = ".bin") -> str:
+    """Sanitize a filename extension for safe temp file creation."""
+    raw = Path(filename).suffix.lower().lstrip(".") if filename else ""
+    clean = re.sub(r"[^a-z0-9]", "", raw)[:10]
+    return f".{clean}" if clean else default
 
 
 # ─── lazy import helper ────────────────────────────────────────────────────────
@@ -129,8 +237,14 @@ _HEADERS = {
 }
 
 def _ingest_url(url: str) -> dict:
-    if not re.match(r"^https?://", url, re.I):
+    url = url.strip()
+    if "://" not in url:
         url = "https://" + url
+
+    try:
+        url = validate_safe_url(url)
+    except ValueError as e:
+        return _err(f"Blocked unsafe or invalid URL: {e}")
 
     # ── step 1: try direct fetch ──────────────────────────────────────────────
     result = _fetch_url(url)
@@ -164,14 +278,38 @@ def _ingest_url(url: str) -> dict:
     return _ok(text, "url", url)
 
 
-def _fetch_url(url: str) -> str | None:
+def _fetch_url(url: str, max_redirects: int = 5) -> str | None:
+    current = url
     try:
-        resp = requests.get(url, headers=_HEADERS, timeout=12, allow_redirects=True)
-        resp.raise_for_status()
-        ct = resp.headers.get("content-type", "")
-        if "pdf" in ct:
-            return None  # caller should upload as file
-        return _html_to_text(resp.text)
+        for _ in range(max_redirects + 1):
+            validate_safe_url(current)
+            with requests.get(
+                current, headers=_HEADERS, timeout=12, allow_redirects=False, stream=True
+            ) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("Location", "")
+                    if not loc:
+                        return None
+                    current = urljoin(current, loc)
+                    continue
+
+                resp.raise_for_status()
+                ct = resp.headers.get("content-type", "").lower()
+                if "pdf" in ct:
+                    return None  # caller should upload as file
+
+                chunks = []
+                total = 0
+                for chunk in resp.iter_content(chunk_size=65536):
+                    total += len(chunk)
+                    if total > MAX_URL_BYTES:
+                        break
+                    chunks.append(chunk)
+
+                encoding = resp.encoding or "utf-8"
+                raw_html = b"".join(chunks).decode(encoding, errors="replace")
+                return _html_to_text(raw_html)
+        return None
     except Exception:
         return None
 
@@ -183,13 +321,14 @@ def _fetch_wayback(url: str) -> str | None:
     """
     try:
         cdx = requests.get(
-            "http://archive.org/wayback/available",
+            "https://archive.org/wayback/available",
             params={"url": url},
             timeout=8,
         ).json()
         snap = cdx.get("archived_snapshots", {}).get("closest", {})
         snap_url = snap.get("url")
         if snap_url:
+            validate_safe_url(snap_url)
             return _fetch_url(snap_url)
     except Exception:
         pass
@@ -203,8 +342,8 @@ def _fetch_google_amp(url: str) -> str | None:
     """
     try:
         domain = re.sub(r"https?://", "", url).split("/")[0].replace(".", "-")
-        path = re.sub(r"https?://[^/]+", "", url)
         amp_url = f"https://{domain}.cdn.ampproject.org/v/s/{url.replace('https://','').replace('http://','')}"
+        validate_safe_url(amp_url)
         return _fetch_url(amp_url)
     except Exception:
         return None
@@ -213,8 +352,9 @@ def _fetch_google_amp(url: str) -> str | None:
 def _html_to_text(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "nav", "header", "footer",
-                     "aside", "form", "noscript", "iframe", "ads",
-                     "[class*='ad-']", "[id*='cookie']"]):
+                     "aside", "form", "noscript", "iframe", "ads"]):
+        tag.decompose()
+    for tag in soup.select("[class*='ad-'], [id*='cookie']"):
         tag.decompose()
     body = soup.find("article") or soup.find("main") or soup.body
     return (body or soup).get_text(separator="\n")
@@ -354,7 +494,7 @@ def _pdf(data: bytes, label: str) -> dict:
         return _ok(_clean("\n\n".join(pages)), "pdf", label)
 
     # ── scanned PDF fallback: convert pages to images → OCR ──────────────────
-    #   uses pdf2image (wraps poppler, free) + pytesseract (free)
+    #   uses pdf2image (wraps poppler, free) + pytesseract / Groq Vision fallback
     pdf2image = _imp("pdf2image")
     if pdf2image is None:
         return _err(
@@ -367,6 +507,16 @@ def _pdf(data: bytes, label: str) -> dict:
         images = pdf2image.convert_from_bytes(data, dpi=200)
         texts = [_ocr_pil(img) for img in images]
         text = _clean("\n\n".join(t for t in texts if t))
+        groq_key = os.getenv("GROQ_API_KEY")
+        if not text and groq_key:
+            texts = []
+            for img in images[:4]:
+                buf = io.BytesIO()
+                img.convert("RGB").save(buf, format="JPEG", quality=85)
+                t = _ocr_groq(buf.getvalue(), "page.jpg", groq_key)
+                if t:
+                    texts.append(t)
+            text = _clean("\n\n".join(texts))
         if not text:
             return _err("PDF is scanned but OCR found no text. Try a clearer image.")
         return _ok(text, "pdf", label)
@@ -382,6 +532,9 @@ def _docx(data: bytes, label: str) -> dict:
     docx = _imp("docx")
     if docx is None:
         return _err("python-docx not installed.  pip install python-docx")
+    zip_err = _validate_zip_archive(data)
+    if zip_err:
+        return _err(f"DOCX safety check failed: {zip_err}")
     try:
         doc = docx.Document(io.BytesIO(data))
         paras = [p.text for p in doc.paragraphs if p.text.strip()]
@@ -417,8 +570,11 @@ def _xlsx(data: bytes, label: str) -> dict:
     openpyxl = _imp("openpyxl")
     if openpyxl is None:
         return _err("openpyxl not installed.  pip install openpyxl")
+    zip_err = _validate_zip_archive(data)
+    if zip_err:
+        return _err(f"XLSX safety check failed: {zip_err}")
     try:
-        wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
         parts = []
         for sheet in wb.worksheets:
             parts.append(f"[Sheet: {sheet.title}]")
@@ -426,6 +582,7 @@ def _xlsx(data: bytes, label: str) -> dict:
                 cells = [str(c) for c in row if c is not None]
                 if cells:
                     parts.append(" | ".join(cells))
+        wb.close()
         return _ok(_clean("\n".join(parts)), "docx", label)
     except Exception as e:
         return _err(f"XLSX parse error: {e}")
@@ -439,6 +596,9 @@ def _pptx(data: bytes, label: str) -> dict:
     pptx = _imp("pptx")
     if pptx is None:
         return _err("python-pptx not installed.  pip install python-pptx")
+    zip_err = _validate_zip_archive(data)
+    if zip_err:
+        return _err(f"PPTX safety check failed: {zip_err}")
     try:
         from pptx import Presentation
         prs = Presentation(io.BytesIO(data))
@@ -458,8 +618,10 @@ def _pptx(data: bytes, label: str) -> dict:
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _epub(data: bytes, label: str) -> dict:
+    zip_err = _validate_zip_archive(data)
+    if zip_err:
+        return _err(f"EPUB safety check failed: {zip_err}")
     try:
-        import zipfile
         parts = []
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             # EPUB is a ZIP; HTML files inside are the chapters
@@ -489,6 +651,9 @@ def _image(data: bytes, label: str) -> dict:
         return _err("Pillow not installed.  pip install Pillow")
 
     try:
+        PIL.Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+        img = PIL.Image.open(io.BytesIO(data))
+        img.verify()
         img = PIL.Image.open(io.BytesIO(data))
     except Exception as e:
         return _err(f"Could not open image: {e}")
@@ -535,20 +700,36 @@ def _ocr_pil(img) -> str:
 def _ocr_groq(data: bytes, filename: str, api_key: str) -> str:
     """
     Groq vision endpoint — free tier available.
-    https://console.groq.com  →  sign up free  →  API Keys
+    Converts any image (including HEIC, TIFF, BMP, WebP) to standard JPEG before sending.
     """
-    ext = Path(filename).suffix.lower().strip(".") or "png"
-    mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg",
-            "png": "image/png", "webp": "image/webp"}.get(ext, "image/png")
-    b64 = base64.b64encode(data).decode()
-
     try:
+        PIL = _imp("PIL.Image")
+        if PIL:
+            try:
+                PIL.Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+                img = PIL.Image.open(io.BytesIO(data))
+                if img.mode != "RGB":
+                    img = img.convert("RGB")
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=85)
+                payload_bytes = buf.getvalue()
+                mime = "image/jpeg"
+            except Exception:
+                payload_bytes = data
+                mime = "image/jpeg"
+        else:
+            payload_bytes = data
+            mime = "image/jpeg"
+
+        b64 = base64.b64encode(payload_bytes).decode()
+        vision_model = os.getenv("GROQ_MODEL_VISION", "meta-llama/llama-4-scout-17b-16e-instruct")
+
         resp = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}",
                      "Content-Type": "application/json"},
             json={
-                "model": "meta-llama/llama-4-scout-17b-16e-instruct",
+                "model": vision_model,
                 "messages": [{
                     "role": "user",
                     "content": [
@@ -576,12 +757,13 @@ def _ocr_groq(data: bytes, filename: str, api_key: str) -> str:
 def _ocr_google_vision(data: bytes, api_key: str) -> str:
     """
     Google Cloud Vision TEXT_DETECTION — 1000 calls/month free.
-    https://console.cloud.google.com  →  Vision API  →  create key
+    Passes API key in X-Goog-Api-Key header so credentials never appear in URLs or logs.
     """
     try:
         b64 = base64.b64encode(data).decode()
         resp = requests.post(
-            f"https://vision.googleapis.com/v1/images:annotate?key={api_key}",
+            "https://vision.googleapis.com/v1/images:annotate",
+            headers={"X-Goog-Api-Key": api_key, "Content-Type": "application/json"},
             json={"requests": [{
                 "image": {"content": b64},
                 "features": [{"type": "TEXT_DETECTION"}]
@@ -637,7 +819,7 @@ def _transcribe_groq(data: bytes, filename: str, api_key: str) -> str:
     Get key: console.groq.com → sign up → API Keys
     """
     try:
-        ext = Path(filename).suffix.lower() or ".mp3"
+        ext = _safe_ext(filename, ".mp3")
         mime = f"audio/{ext.strip('.')}"
         # Groq Whisper has a 25MB file size limit
         if len(data) > 24 * 1024 * 1024:
@@ -645,11 +827,13 @@ def _transcribe_groq(data: bytes, filename: str, api_key: str) -> str:
                 f"Audio file is {len(data)//1024//1024}MB — Groq Whisper limit is 25MB. "
                 "Try a shorter clip (under ~30 minutes at standard quality)."
             )
-        files = {"file": (filename or f"audio{ext}", data, mime)}
+        audio_model = os.getenv("GROQ_MODEL_AUDIO", "whisper-large-v3")
+        safe_name = f"audio{ext}"
+        files = {"file": (safe_name, data, mime)}
         resp = requests.post(
             "https://api.groq.com/openai/v1/audio/transcriptions",
             headers={"Authorization": f"Bearer {api_key}"},
-            data={"model": "whisper-large-v3", "response_format": "text"},
+            data={"model": audio_model, "response_format": "text"},
             files=files,
             timeout=120,
         )
@@ -674,18 +858,23 @@ def _transcribe_whisper_local(data: bytes, filename: str) -> str:
     whisper = _imp("whisper")
     if whisper is None:
         return ""
+    tmp = None
     try:
-        import tempfile, os
-        ext = Path(filename).suffix or ".mp3"
+        ext = _safe_ext(filename, ".mp3")
         with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as f:
             f.write(data)
             tmp = f.name
         model = whisper.load_model("base")   # base = fast, good enough
         result = model.transcribe(tmp)
-        os.unlink(tmp)
         return result.get("text", "")
     except Exception:
         return ""
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -695,22 +884,12 @@ def _transcribe_whisper_local(data: bytes, filename: str) -> str:
 def _video_file(data: bytes, label: str) -> dict:
     """
     For uploaded video files: extract audio with ffmpeg, then transcribe.
-
-    ffmpeg IS required for local video files (unlike YouTube where yt-dlp
-    handles the download natively). If ffmpeg isn't installed, we surface
-    a clear message with install instructions rather than crashing.
-
-    Free install:
-      Windows : winget install ffmpeg   OR   https://ffmpeg.org/download.html
-      Mac     : brew install ffmpeg
-      Linux   : sudo apt install ffmpeg
-
-    Tip: if you can't install ffmpeg, extract the audio from your video
-    first (VLC → Media → Convert/Save → Audio only) and upload the audio
-    file directly — that path has no ffmpeg dependency.
+    Always cleans up temporary files in a finally block.
     """
+    vid_path = None
+    audio_path = None
     try:
-        ext = Path(label).suffix or ".mp4"
+        ext = _safe_ext(label, ".mp4")
         with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as f:
             f.write(data)
             vid_path = f.name
@@ -725,8 +904,6 @@ def _video_file(data: bytes, label: str) -> dict:
             capture_output=True, timeout=180
         )
 
-        os.unlink(vid_path)
-
         if result.returncode != 0:
             stderr = result.stderr.decode(errors="replace")[:300]
             return _err(
@@ -738,7 +915,6 @@ def _video_file(data: bytes, label: str) -> dict:
 
         with open(audio_path, "rb") as af:
             audio_data = af.read()
-        os.unlink(audio_path)
 
         return _audio(audio_data, Path(label).stem + ".wav")
 
@@ -756,6 +932,13 @@ def _video_file(data: bytes, label: str) -> dict:
         return _err("Video processing timed out. Try a shorter clip (under 10 minutes).")
     except Exception as e:
         return _err(f"Video processing failed: {e}")
+    finally:
+        for p in (vid_path, audio_path):
+            if p and os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -765,21 +948,13 @@ def _video_file(data: bytes, label: str) -> dict:
 def ingest_youtube(url: str) -> dict:
     """
     Special handler for YouTube / Vimeo / Twitter video URLs.
-    Call this directly when you detect a video URL.
-
-    Uses yt-dlp (free, no key) to download audio,
-    then Groq Whisper or local Whisper to transcribe.
-
-    NOTE: deliberately does NOT use yt-dlp's FFmpegExtractAudio
-    postprocessor — that requires ffmpeg/ffprobe to be installed and on
-    PATH, which most users won't have. Instead this downloads whatever
-    native audio format yt-dlp grabs (webm/m4a/etc.) and feeds it
-    straight to Whisper, which accepts those formats directly. This
-    removes the external binary dependency entirely — no install step,
-    works the same on Windows/Mac/Linux.
-
-    Install: pip install yt-dlp
+    Validates URL safety before invoking yt-dlp and caps download size.
     """
+    try:
+        url = validate_safe_url(url)
+    except ValueError as e:
+        return _err(f"Blocked unsafe or invalid video URL: {e}")
+
     yt_dlp = _imp("yt_dlp")
     if yt_dlp is None:
         return _err(
@@ -789,17 +964,12 @@ def ingest_youtube(url: str) -> dict:
 
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
-            # no fixed extension — let yt-dlp name the file according to
-            # whatever native container the best audio stream comes in
             outtmpl = os.path.join(tmpdir, "audio.%(ext)s")
 
             ydl_opts = {
-                # prefer m4a → opus → webm, in that order
-                # m4a and opus are pure audio containers Whisper handles best
-                # webm from YouTube often contains a video stream which confuses Whisper
                 "format": "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
                 "outtmpl": outtmpl,
-                # no postprocessors — avoids the ffmpeg/ffprobe dependency
+                "max_filesize": 25 * 1024 * 1024,
                 "quiet": True,
                 "no_warnings": True,
             }
@@ -810,7 +980,6 @@ def ingest_youtube(url: str) -> dict:
                     title = info.get("title", url)
                 except Exception as ydl_err:
                     err_str = str(ydl_err).lower()
-                    # give specific, actionable messages for common failures
                     if "private" in err_str:
                         return _err(
                             "This video is private — only the uploader can access it.\n"
@@ -841,11 +1010,8 @@ def ingest_youtube(url: str) -> dict:
                             "This video requires login to access.\n"
                             "Download the audio while logged in and upload it as a file instead."
                         )
-                    # generic fallback with the real error
                     return _err(f"Could not download video: {ydl_err}")
 
-            # find whatever file yt-dlp actually wrote (extension varies:
-            # .webm, .m4a, .opus, etc. depending on the source video)
             downloaded = [
                 f for f in os.listdir(tmpdir)
                 if f.startswith("audio.")
@@ -856,7 +1022,7 @@ def ingest_youtube(url: str) -> dict:
             actual = os.path.join(tmpdir, downloaded[0])
             with open(actual, "rb") as f:
                 audio_data = f.read()
-            native_filename = downloaded[0]  # e.g. "audio.webm"
+            native_filename = downloaded[0]
 
         result = _audio(audio_data, native_filename)
         result["source_label"] = f"YouTube: {title}"

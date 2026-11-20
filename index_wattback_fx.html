@@ -14,18 +14,22 @@
     from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   // ── FIREBASE WEB CONFIG (Injected at runtime; never hardcode keys in Git) ───
-  const firebaseConfig = window.FIREBASE_CONFIG || {
-    apiKey: "",
-    authDomain: "investigator-2dcd6.firebaseapp.com",
-    projectId: "investigator-2dcd6",
-    storageBucket: "investigator-2dcd6.firebasestorage.app",
-    messagingSenderId: "792071665",
-    appId: "1:792071665:web:d6e681237007485b0b0850"
-  };
+  let firebaseConfig = window.FIREBASE_CONFIG || null;
+  if (!firebaseConfig && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
+    try {
+      const cfgRes = await fetch("/config/public");
+      if (cfgRes.ok) {
+        const cfgData = await cfgRes.json();
+        if (cfgData && cfgData.configured && cfgData.firebase && cfgData.firebase.apiKey) {
+          firebaseConfig = cfgData.firebase;
+        }
+      }
+    } catch (e) {
+      console.warn("[Config] Runtime Firebase config unavailable, using Local Mode:", e);
+    }
+  }
 
-  // ── END CONFIG ─────────────────────────────────────────────────────────────
-
-  const fbApp      = firebaseConfig.apiKey ? initializeApp(firebaseConfig) : null;
+  const fbApp      = (firebaseConfig && firebaseConfig.apiKey) ? initializeApp(firebaseConfig) : null;
   const fbAuth     = fbApp ? getAuth(fbApp) : null;
   const provider   = new GoogleAuthProvider();
 
@@ -34,39 +38,43 @@
   window._fbSignIn  = () => fbAuth ? signInWithPopup(fbAuth, provider) : Promise.reject(new Error("Firebase not configured"));
   window._fbSignOut = () => fbAuth ? signOut(fbAuth) : Promise.resolve();
 
-  if (fbAuth) onAuthStateChanged(fbAuth, async (user) => {
-    if (user) {
-      window._fbUser  = user;
-      window._fbToken = await user.getIdToken();
-      // refresh token every 55 minutes (tokens expire at 60)
-      setInterval(async () => {
-        window._fbToken = await user.getIdToken(true);
-      }, 55 * 60 * 1000);
-      // show the app, hide login
-      document.getElementById('loginScreen').style.display = 'none';
-      document.getElementById('appRoot').style.display     = 'block';
-      document.getElementById('userEmail').textContent     = user.displayName || user.email;
-      document.getElementById('userAvatar').src            = user.photoURL || '';
-      document.getElementById('userAvatar').style.display  = user.photoURL ? 'block' : 'none';
-      // init history button
-      const hBtn = document.getElementById('historyBtn');
-      if (hBtn) hBtn.style.display = 'block';
-    } else {
-      window._fbUser  = null;
-      window._fbToken = null;
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('case')) {
-        // Shared case view - bypass login modal so public viewer can read the investigation
+  if (fbAuth) {
+    onAuthStateChanged(fbAuth, async (user) => {
+      if (user) {
+        window._fbUser  = user;
+        window._fbToken = await user.getIdToken();
+        setInterval(async () => {
+          window._fbToken = await user.getIdToken(true);
+        }, 55 * 60 * 1000);
         document.getElementById('loginScreen').style.display = 'none';
         document.getElementById('appRoot').style.display     = 'block';
-        const ub = document.getElementById('userBadge');
-        if (ub) ub.style.display = 'none';
+        document.getElementById('userEmail').textContent     = user.displayName || user.email;
+        document.getElementById('userAvatar').src            = user.photoURL || '';
+        document.getElementById('userAvatar').style.display  = user.photoURL ? 'block' : 'none';
+        const hBtn = document.getElementById('historyBtn');
+        if (hBtn) hBtn.style.display = 'block';
       } else {
-        document.getElementById('loginScreen').style.display = 'flex';
-        document.getElementById('appRoot').style.display     = 'none';
+        window._fbUser  = null;
+        window._fbToken = null;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('case')) {
+          document.getElementById('loginScreen').style.display = 'none';
+          document.getElementById('appRoot').style.display     = 'block';
+          const ub = document.getElementById('userBadge');
+          if (ub) ub.style.display = 'none';
+        } else {
+          document.getElementById('loginScreen').style.display = 'flex';
+          document.getElementById('appRoot').style.display     = 'none';
+        }
       }
-    }
-  });
+    });
+  } else {
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('appRoot').style.display     = 'block';
+    document.getElementById('userEmail').textContent     = localStorage.getItem("vimarzana_local_user") || "Local Investigator";
+    const hBtn = document.getElementById('historyBtn');
+    if (hBtn) hBtn.style.display = 'block';
+  }
 </script>
 <style>
 /* ================================================================
@@ -1207,12 +1215,31 @@ body.noir-midnight .corkboard{
    ================================================================ */
 const API = window.API_URL || localStorage.getItem('vc_api_url') || (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? 'http://localhost:8000' : '');
 
-// authFetch: wraps fetch() with Authorization header from Firebase token
-// Falls back gracefully if auth not configured (local dev without Firebase)
+function getLocalSessionId() {
+  let sid = localStorage.getItem("vimarzana_local_session_id");
+  if (!sid || !/^[A-Za-z0-9_-]{8,64}$/.test(sid)) {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      sid = window.crypto.randomUUID();
+    } else {
+      sid = "sess-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+    localStorage.setItem("vimarzana_local_session_id", sid);
+  }
+  return sid;
+}
+
+// authFetch: wraps fetch() with Authorization header from Firebase token or isolated Local Session
 async function authFetch(url, options = {}) {
   const token = window._fbToken || null;
   const headers = { ...(options.headers || {}) };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  } else {
+    const localUser = localStorage.getItem("vimarzana_local_user") || "Local Investigator";
+    headers['Authorization'] = `Bearer local-${encodeURIComponent(localUser)}`;
+    headers['X-Local-User'] = encodeURIComponent(localUser);
+    headers['X-Local-Session'] = getLocalSessionId();
+  }
   return fetch(url, { ...options, headers });
 }
 
@@ -1340,7 +1367,7 @@ function renderCase(d) {
 function renderCorkboard(pins) {
   const pc = {'red':'pin-red','blue':'pin-blue','green':'pin-green','amber':'pin-amber'};
   document.getElementById('corkPins').innerHTML = pins.map(p=>`
-    <div class="pin-item" style="transform:rotate(${p.rotation||0}deg)">
+    <div class="pin-item" style="transform:rotate(${Number(p.rotation)||0}deg)">
       <div class="pin ${pc[p.pin_color]||'pin-blue'}"></div>
       <div class="pin-label">${esc(p.label)}</div>
       <div style="font-size:11px;color:var(--ink2);line-height:1.4">${esc(p.text)}</div>
@@ -1355,11 +1382,12 @@ function renderPhotos(photos) {
   // reverse so photo1 (front) is rendered last = on top
   const items = photos.slice(0,3);
   cards.innerHTML = items.map((p,i) => {
+    const imgUrl = safeUrl(p.image_url);
     return `<div class="photo ${pos[i]||''}">
-      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.label)}"
+      ${imgUrl ? `<img src="${esc(imgUrl)}" alt="${esc(p.label)}"
               style="width:100%;height:55px;object-fit:cover;display:block;background:#f5f0e8"
               onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex'">` : ''}
-      <div class="photo-icon-fallback" style="width:100%;height:55px;display:${p.image_url?'none':'flex'};align-items:center;justify-content:center;background:var(--paper3);font-size:22px">${esc(p.icon || '📁')}</div>
+      <div class="photo-icon-fallback" style="width:100%;height:55px;display:${imgUrl?'none':'flex'};align-items:center;justify-content:center;background:var(--paper3);font-size:22px">${esc(p.icon || '📁')}</div>
       <div class="photo-caption" style="font-size:8px;color:var(--faded);padding:2px 5px;font-family:'Special Elite',serif;letter-spacing:.1em">${esc(p.exhibit)}</div>
     </div>`;
   }).join('');
@@ -1371,10 +1399,14 @@ function renderStickies(notes) {
   stack.innerHTML = '';
   stack.style.position = 'relative';
   notes.forEach((s,i) => {
+    const bgCol = safeColor(s.color, '#f5e96a');
+    const txtCol = safeColor(s.text_color, '#3a3000');
+    const pinCol = safeColor(s.pin_color, '#c0392b');
+    const rot = Number(s.rotation) || 0;
     const el = document.createElement('div');
     el.className = 'sticky';
-    el.style.cssText = `background:${s.color};color:${s.text_color};top:${i*28}px;left:0px;z-index:${notes.length-i};--rot:${s.rotation}deg;transform:rotate(${s.rotation}deg)`;
-    el.innerHTML = `<div class="sticky-pin-wrap"><div class="sticky-pushpin" style="background:radial-gradient(circle at 35% 35%,${lighten(s.pin_color)},${s.pin_color})"></div></div>${esc(s.text).replace(/\n/g,'<br>')}`;
+    el.style.cssText = `background:${bgCol};color:${txtCol};top:${i*28}px;left:0px;z-index:${notes.length-i};--rot:${rot}deg;transform:rotate(${rot}deg)`;
+    el.innerHTML = `<div class="sticky-pin-wrap"><div class="sticky-pushpin" style="background:radial-gradient(circle at 35% 35%,${lighten(pinCol)},${pinCol})"></div></div>${esc(s.text).replace(/\n/g,'<br>')}`;
     makeStickyDraggable(el, notes.length);
     stack.appendChild(el);
   });
@@ -1602,7 +1634,7 @@ function buildClaims(claims) {
       <div class="claim-text">${esc(c.text)}</div>
       ${c.original_excerpt?`<div class="claim-original">"${esc(c.original_excerpt)}"</div>`:''}
       <div class="claim-meta">
-        <span class="claim-badge badge-${c.type}">${esc(typeLabel[c.type] || c.type)}</span>
+        <span class="claim-badge badge-${esc(c.type)}">${esc(typeLabel[c.type] || c.type)}</span>
         ${c.has_number?'<span class="claim-badge badge-statistical">has a number</span>':''}
         ${(c.entities||[]).map(e=>`<span class="claim-badge badge-entity">${esc(e)}</span>`).join('')}
       </div>
@@ -1619,15 +1651,16 @@ function buildEvidence(evidence) {
   <div class="evidence-grid" id="evidenceGrid">${evidence.map(e=>buildEvCard(e)).join('')}</div>`;
 }
 function buildEvCard(e) {
-  const dots=Array.from({length:5},(_,i)=>`<div class="ev-dot ${i<e.reliability?'filled':'empty'}"></div>`).join('');
-  const hasLink = e.source_url && e.source_url !== '#' && (e.source_url.startsWith('http://') || e.source_url.startsWith('https://'));
-  const targetUrl = hasLink ? e.source_url : `https://www.google.com/search?q=${encodeURIComponent((e.source_name || '') + ' ' + (e.excerpt || '').slice(0, 60))}`;
-  const urlLabel = hasLink ? e.source_url : `Search source: ${e.source_name || 'Web'}`;
+  const dots=Array.from({length:5},(_,i)=>`<div class="ev-dot ${i<(Number(e.reliability)||0)?'filled':'empty'}"></div>`).join('');
+  const safeLink = safeUrl(e.source_url);
+  const targetUrl = safeLink || `https://www.google.com/search?q=${encodeURIComponent((e.source_name || '') + ' ' + (e.excerpt || '').slice(0, 60))}`;
+  const urlLabel = safeLink || `Search source: ${e.source_name || 'Web'}`;
   const urlHtml = `<a href="${esc(targetUrl)}" target="_blank" rel="noopener noreferrer" class="ev-url-link" title="Open source in new tab">${esc(urlLabel)} ↗</a>`;
-  return `<div class="ev-card ${e.stance}" data-stance="${e.stance}">
+  const stance = ['supporting','opposing','neutral'].includes(e.stance) ? e.stance : 'neutral';
+  return `<div class="ev-card ${stance}" data-stance="${stance}">
     <div class="ev-top">
       <div class="ev-source">${esc(e.source_name)}${e.date?` <span style="font-size:9px;color:var(--faded)">(${esc(e.date)})</span>`:''}</div>
-      <div class="ev-badge ${e.stance}">${e.stance}</div>
+      <div class="ev-badge ${stance}">${stance}</div>
     </div>
     <div class="ev-excerpt">${esc(e.excerpt)}</div>
     <div class="ev-footer">
@@ -1657,11 +1690,13 @@ function buildContradictions(cons) {
 function buildPerspectives(perspectives) {
   if (!perspectives.length) return '';
   return `<div class="divider"><div class="div-line"></div><div class="div-label">Perspective map</div><div class="div-line"></div></div>
-  <div class="perspective-map">${perspectives.map(p=>`
-    <div class="persp-card persp-${p.stance}">
-      <div class="persp-title">${p.stance.charAt(0).toUpperCase()+p.stance.slice(1)}</div>
+  <div class="perspective-map">${perspectives.map(p=>{
+    const stance = ['supporting','opposing','contextual'].includes(p.stance) ? p.stance : 'contextual';
+    return `<div class="persp-card persp-${stance}">
+      <div class="persp-title">${stance.charAt(0).toUpperCase()+stance.slice(1)}</div>
       ${(p.items||[]).map(item=>`<div class="persp-item">${esc(item.text)}<div class="persp-who">${esc(item.who)}</div></div>`).join('')}
-    </div>`).join('')}</div>`;
+    </div>`;
+  }).join('')}</div>`;
 }
 
 function buildConsensus(text) {
@@ -1865,6 +1900,14 @@ function newInvestigation() {
   showScreen('landing'); // historyBtn stays visible on landing (only hidden during loading)
 }
 function esc(s) { if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function safeUrl(u) {
+  if (!u || typeof u !== 'string') return '';
+  const trimmed = u.trim();
+  return /^https?:\/\/[^\s<>"']+$/i.test(trimmed) ? trimmed : '';
+}
+function safeColor(c, fallback) {
+  return /^#[0-9a-fA-F]{3,8}$/.test(String(c || '').trim()) ? String(c).trim() : fallback;
+}
 function fallbackExhibit(icon, exhibit) {
   return `<div class="lb-img-grid"></div>
     <span style="font-size:52px;z-index:2;position:relative">${esc(icon)}</span>
@@ -2048,11 +2091,11 @@ function handleLbImgError(img) {
 function updateLightbox() {
   if (!caseData) return;
   const photos=caseData.photos, p=photos[lbCurrent];
+  const imgUrl = safeUrl(p.image_url);
+  const srcLabel = imgUrl ? 'Wikimedia Commons (CC license)' : '';
 
-  const srcLabel = p.image_url ? 'Wikimedia Commons (CC license)' : '';
-
-  const imgContent = p.image_url
-    ? `<img class="lb-real-img" src="${esc(p.image_url)}"
+  const imgContent = imgUrl
+    ? `<img class="lb-real-img" src="${esc(imgUrl)}"
            alt="${esc(p.label)}"
            style="width:100%;height:100%;object-fit:contain;position:absolute;inset:0;background:#111"
            onerror="handleLbImgError(this)">

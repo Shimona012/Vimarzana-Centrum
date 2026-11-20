@@ -1,14 +1,20 @@
 """
 vimarzana_centrum / auth.py
 ============================
-Firebase Authentication token verification.
+Firebase Authentication token verification + isolated local session support.
 firebase_admin is initialised in history.py during lifespan startup.
 This module never initialises it — it only uses it after startup is complete.
 """
 
+import hashlib
+import os
+import re
+from urllib.parse import unquote
 from fastapi import Request
 from fastapi.responses import JSONResponse
-import os
+
+
+_LOCAL_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 def _firebase_ready() -> bool:
@@ -24,67 +30,95 @@ def _firebase_ready() -> bool:
         return False
 
 
+def _require_firebase_auth() -> bool:
+    return os.getenv("REQUIRE_FIREBASE_AUTH", "").strip().lower() in ("1", "true", "yes")
+
+
+def _local_uid_from_session(session_token: str) -> str:
+    """Derive a non-spoofable per-browser local UID from a client session token."""
+    digest = hashlib.sha256(session_token.encode("utf-8")).hexdigest()[:24]
+    return f"local-{digest}"
+
+
 async def get_current_user(request: Request) -> dict:
     """
     Verify Firebase Auth token from Authorization: Bearer <token> header.
     Returns {uid, email, name} on success.
-    Supports local free investigator mode when no token is present or when local token is provided.
+    When REQUIRE_FIREBASE_AUTH is not enabled, supports isolated Local Investigator
+    sessions via X-Local-Session (per-browser UID) or local dev fallback when
+    Firebase is not configured.
     """
-    auth_header = request.headers.get("Authorization", "")
-    local_header = request.headers.get("X-Local-User", "")
+    auth_header    = request.headers.get("Authorization", "").strip()
+    local_header   = request.headers.get("X-Local-User", "").strip()
+    session_header = request.headers.get("X-Local-Session", "").strip()
+    fb_ready       = _firebase_ready()
+    strict_auth    = _require_firebase_auth()
 
-    # If the user is operating in Local Free Investigator mode:
-    if auth_header.startswith("Bearer local-") or local_header or not auth_header or not _firebase_ready():
+    # Check if caller sent a real Firebase Bearer token (not empty/null/local-)
+    has_real_bearer = (
+        auth_header.startswith("Bearer ")
+        and not auth_header.startswith("Bearer local-")
+        and auth_header[7:].strip() not in ("", "null", "undefined")
+    )
+
+    if has_real_bearer:
+        if not fb_ready:
+            raise _401("Authentication service is not configured on this server.")
+        token = auth_header[7:].strip()
+        try:
+            from firebase_admin import auth as fb_auth
+            decoded = fb_auth.verify_id_token(token)
+            return {
+                "uid":   decoded["uid"],
+                "email": decoded.get("email", ""),
+                "name":  decoded.get("name", decoded.get("email", "User")),
+            }
+        except Exception as e:
+            print(f"[auth] Token verification failed: {type(e).__name__}")
+            err = str(e).lower()
+            if "expired" in err:
+                raise _401("Session expired. Please sign in again.")
+            if "revoked" in err:
+                raise _401("Session revoked. Please sign in again.")
+            if "project" in err or "audience" in err:
+                raise _401("Authentication configuration mismatch.")
+            raise _401("Authentication failed. Please sign in again.")
+
+    # Strict mode forbids anonymous/local fallback
+    if strict_auth:
+        raise _401("Authentication required. Please sign in.")
+
+    # Local Investigator mode: prefer isolated per-browser session token
+    if session_header and _LOCAL_SESSION_RE.match(session_header):
         raw_name = ""
         if auth_header.startswith("Bearer local-"):
             raw_name = auth_header[13:]
         elif local_header:
             raw_name = local_header
-        
-        name = "Local Investigator"
-        if raw_name:
-            from urllib.parse import unquote
-            name = unquote(raw_name).strip() or "Local Investigator"
-        
+        name = (unquote(raw_name).strip()[:60]) if raw_name else "Local Investigator"
         return {
-            "uid": "local-user",
+            "uid":   _local_uid_from_session(session_header),
             "email": "local@localhost",
-            "name": name,
+            "name":  name or "Local Investigator",
         }
 
-    # If Firebase IS ready and client provided a Bearer token:
-    if not auth_header.startswith("Bearer "):
-        raise _401("Please sign in or continue as Local Investigator.")
+    # If Firebase IS configured and caller provided neither a valid Firebase token nor a local session ID:
+    if fb_ready:
+        raise _401("Please sign in or provide a valid Local Investigator session.")
 
-    token = auth_header[7:].strip()
-    if not token or token in ("null", "undefined"):
-        return {
-            "uid": "local-user",
-            "email": "local@localhost",
-            "name": "Local Investigator",
-        }
+    # Offline/local-dev fallback when Firebase is NOT configured
+    raw_name = ""
+    if auth_header.startswith("Bearer local-"):
+        raw_name = auth_header[13:]
+    elif local_header:
+        raw_name = local_header
+    name = (unquote(raw_name).strip()[:60]) if raw_name else "Local Investigator"
 
-    try:
-        from firebase_admin import auth as fb_auth
-        decoded = fb_auth.verify_id_token(token)
-        return {
-            "uid":   decoded["uid"],
-            "email": decoded.get("email", ""),
-            "name":  decoded.get("name", decoded.get("email", "User")),
-        }
-    except Exception as e:
-        print(f"[auth] Token verification failed: {e}")
-        err = str(e).lower()
-        if "expired" in err:
-            raise _401("Session expired. Please sign in again.")
-        if "revoked" in err:
-            raise _401("Session revoked. Please sign in again.")
-        if "project" in err or "audience" in err:
-            raise _401(
-                "Firebase project mismatch — web app and service account "
-                "must be from the same Firebase project."
-            )
-        raise _401("Authentication failed. Please sign in again or use Local Investigator.")
+    return {
+        "uid":   "local-user",
+        "email": "local@localhost",
+        "name":  name or "Local Investigator",
+    }
 
 
 def _401(msg: str):

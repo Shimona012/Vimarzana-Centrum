@@ -76,24 +76,25 @@ def ingest_multi(raw_input: str) -> dict:
             parts = [raw_input]
 
     parts = parts[:MAX_SOURCES]
-    sources = []
+
+    def _ingest_part(part_str: str) -> dict:
+        p = part_str.strip()
+        if _is_youtube(p):
+            return ingest_youtube(p)
+        if re.match(r"https?://", p, re.I):
+            return ingest(p, source_type="url")
+        return ingest(p, source_type="text")
+
+    clean_parts = [p.strip() for p in parts if p.strip()]
+    if len(clean_parts) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(MAX_SOURCES, len(clean_parts))) as pool:
+            sources = list(pool.map(_ingest_part, clean_parts))
+    else:
+        sources = [_ingest_part(p) for p in clean_parts]
+
     combined_parts = []
-
-    for i, part in enumerate(parts):
-        part = part.strip()
-        if not part:
-            continue
-
-        # ingest each part
-        if _is_youtube(part):
-            result = ingest_youtube(part)
-        elif re.match(r"https?://", part):
-            result = ingest(part, source_type="url")
-        else:
-            result = ingest(part, source_type="text")
-
-        sources.append(result)
-
+    for i, result in enumerate(sources):
         if result["error"]:
             combined_parts.append(
                 f"[SOURCE {i+1} — ERROR: {result['error']}]"

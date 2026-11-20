@@ -17,6 +17,7 @@ Long queries confuse Wikimedia's search and return tangentially related images
 """
 
 import re, logging, requests
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 log = logging.getLogger("vimarzana.image_fetcher")
@@ -46,15 +47,28 @@ def fetch_exhibit_images(
     # not a semantic search engine — long queries hurt more than they help.
     queries_per_exhibit = _build_queries(dominant_topic, subject, entities)
 
-    results = []
-    for i, photo in enumerate(photos):
-        query_list = queries_per_exhibit[i % len(queries_per_exhibit)]
+    def _fetch_one(args):
+        idx, photo = args
+        photo_q = str(photo.get("search_query", "") or "").strip()
+        label_raw = str(photo.get("label", "") or "")
+        label_clean = re.sub(r"^Exhibit\s+[A-Z]\s*[-—:]\s*", "", label_raw, flags=re.I).strip()
+
+        query_list = []
+        if photo_q and len(photo_q.split()) <= 5:
+            query_list.append(photo_q)
+        if label_clean and len(label_clean.split()) <= 4 and label_clean not in query_list:
+            query_list.append(label_clean)
+        for q in queries_per_exhibit[idx % len(queries_per_exhibit)]:
+            if q and q not in query_list:
+                query_list.append(q)
+
         url = None
-        used_query = query_list[0]
+        used_query = query_list[0] if query_list else dominant_topic
 
         for q in query_list:
-            url = _fetch_wikipedia_lead_image(q) or _fetch_wikimedia(q)
-            if url:
+            candidate = _fetch_wikipedia_lead_image(q) or _fetch_wikimedia(q)
+            if candidate and re.match(r"^https?://", candidate, re.I):
+                url = candidate
                 used_query = q
                 break
 
@@ -64,7 +78,12 @@ def fetch_exhibit_images(
                 photo.get("exhibit", ""), ", ".join(repr(q) for q in query_list)
             )
 
-        results.append({**photo, "image_url": url, "image_query": used_query})
+        return {**photo, "image_url": url, "image_query": used_query}
+
+    if not photos:
+        return []
+    with ThreadPoolExecutor(max_workers=min(4, len(photos))) as pool:
+        results = list(pool.map(_fetch_one, enumerate(photos)))
 
     return results
 
