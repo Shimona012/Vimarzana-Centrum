@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>(function(){try{var t=localStorage.getItem('vimarzana_theme');if(t==='night'){document.documentElement.setAttribute('data-theme','night');document.documentElement.style.colorScheme='dark';}}catch(e){}})();</script>
 <title>Vimarzana Centrum — Investigative Intelligence</title>
 <meta name="description" content="Submit any text, URL, document, image, audio, or video. Vimarzana Centrum maps evidence, investigates credibility, and delivers a full case file.">
 <link rel="icon" type="image/png" href="/logo1.png">
@@ -19,7 +20,7 @@
     return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  // Runtime Firebase Web Config (never hardcode API keys in Git)
+
   let firebaseConfig = window.FIREBASE_CONFIG || null;
   if (!firebaseConfig && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
     try {
@@ -68,7 +69,7 @@
               <strong>⚠️ Domain Not Authorized in Firebase:</strong><br>
               The domain <code>${safeHost}</code> is not listed in your Firebase project's authorized OAuth domains.<br><br>
               <strong>How to fix:</strong><br>
-              1. Open <a href="https://console.firebase.google.com" target="_blank" rel="noopener noreferrer" style="color:#7d5200;text-decoration:underline">Firebase Console</a> &gt; <em>Authentication</em> &gt; <em>Settings</em> &gt; <em>Authorized domains</em>.<br>
+              1. Open <a href="https://console.firebase.google.com" target="_blank" rel="noopener noreferrer" style="color:var(--amber);text-decoration:underline">Firebase Console</a> &gt; <em>Authentication</em> &gt; <em>Settings</em> &gt; <em>Authorized domains</em>.<br>
               2. Add <code>${safeHost}</code>.<br><br>
               <strong>Or use Free Local Access now:</strong> Click <strong>"Start Free →"</strong> above for immediate full access with zero configuration!
             `;
@@ -208,9 +209,47 @@
   --blue:#1a2e5c;
   --cork:#c8a96a;
   --coffee-c:#6b4c1a;
+  --cork-text:#5a3a0a;
+}
+html[data-theme="night"]{
+  --desk:#1b1611;
+  --paper:#2a231b;
+  --paper2:#332a20;
+  --paper3:#3d3226;
+  --ink:#f1e7d3;
+  --ink2:#d9cbb0;
+  --faded:#a8977a;
+  --rule:#4a3d2e;
+  --rule2:#5c4c39;
+  --amber:#e0a63a;
+  --amber-bg:#3a2e1c;
+  --red:#e06a5a;
+  --green:#6cc486;
+  --blue:#7fa2e0;
+  --cork:#5a4428;
+  --coffee-c:#a8885a;
+  --cork-text:#e5d3b3;
+  color-scheme:dark;
 }
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--desk);background-image:repeating-linear-gradient(91deg,transparent 0,transparent 58px,rgba(0,0,0,.025) 58px,rgba(0,0,0,.025) 59px),repeating-linear-gradient(180deg,transparent 0,transparent 78px,rgba(0,0,0,.02) 78px,rgba(0,0,0,.02) 79px);font-family:'Courier Prime',monospace;color:var(--ink);font-size:13px;line-height:1.7;min-height:100vh}
+body,.landing-card,.page-sheet,.history-sidebar,.input-body,.loading-card,.site-footer,.site-modal-box,.cred-block,.summary-box,.claim-card,.ev-card,.persp-card,.consensus-block,.corkboard{transition:background-color .35s,color .35s,border-color .35s}
+html[data-theme="night"] .landing-card,
+html[data-theme="night"] .loading-card,
+html[data-theme="night"] .page-sheet{background-image:repeating-linear-gradient(0deg,transparent,transparent 27px,rgba(255,255,255,.025) 27px,rgba(255,255,255,.025) 28px)}
+html[data-theme="night"] .cbar-bg{background:rgba(255,255,255,0.08)}
+html[data-theme="night"] .ev-badge.supporting{background:rgba(108,196,134,.16);border-color:rgba(108,196,134,.35)}
+html[data-theme="night"] .ev-badge.opposing{background:rgba(224,106,90,.16);border-color:rgba(224,106,90,.35)}
+html[data-theme="night"] .ev-badge.neutral{background:rgba(127,162,224,.16);border-color:rgba(127,162,224,.35)}
+html[data-theme="night"] .contradiction{border-color:rgba(224,106,90,.45)}
+html[data-theme="night"] .history-overlay{background:rgba(0,0,0,.62)}
+html[data-theme="night"] .site-modal-overlay{background:rgba(0,0,0,.72)}
+html[data-theme="night"] .cork-zoom,
+html[data-theme="night"] .lightbox{background:rgba(10,8,5,.94)}
+html[data-theme="night"] .solved-overlay{background:rgba(10,8,5,.25)}
+html[data-theme="night"] .tape,
+html[data-theme="night"] .lb-tape{background:rgba(180,158,108,.45);border-color:rgba(160,140,95,.5)}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{transition:none !important;animation:none !important}}
 .screen{display:none;min-height:100vh}
 .screen.active{display:flex}
 
@@ -220,8 +259,8 @@ body{background:var(--desk);background-image:repeating-linear-gradient(91deg,tra
 .landing-card::before{content:'';position:absolute;left:24px;top:0;bottom:0;width:1px;background:rgba(139,26,26,.18)}
 .lc-eyebrow{font-size:9px;letter-spacing:.25em;color:var(--faded);text-transform:uppercase;margin-bottom:10px}
 .lc-title{font-family:'Special Elite',serif;font-size:32px;color:var(--ink);line-height:1.1;margin-bottom:6px}
-.lc-sub{font-size:14px;color:#120902;font-weight:700;margin-bottom:28px;line-height:1.6}
-.lc-sub-badge{display:inline-block;margin-top:6px;padding:4px 12px;background:var(--paper2);border:1px solid var(--rule2);border-radius:4px;color:#1a1005;font-weight:700;font-size:12px;letter-spacing:.04em;box-shadow:1px 1px 0 rgba(0,0,0,0.06)}
+.lc-sub{font-size:14px;color:var(--ink);font-weight:700;margin-bottom:28px;line-height:1.6}
+.lc-sub-badge{display:inline-block;margin-top:6px;padding:4px 12px;background:var(--paper2);border:1px solid var(--rule2);border-radius:4px;color:var(--ink);font-weight:700;font-size:12px;letter-spacing:.04em;box-shadow:1px 1px 0 rgba(0,0,0,0.06)}
 .l-coffee{position:absolute;border-radius:50%;pointer-events:none}
 .l-coffee::before{content:'';position:absolute;inset:0;border-radius:50%;border:3px solid var(--coffee-c);opacity:.4}
 .l-c1{width:72px;height:68px;top:-18px;right:40px;transform:rotate(-8deg)}
@@ -294,7 +333,7 @@ input[type=text]::placeholder{color:var(--faded)}
 
 /* corkboard */
 .corkboard{width:200px;flex-shrink:0;background:var(--cork);background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.04) 3px,rgba(0,0,0,.04) 4px),repeating-linear-gradient(90deg,transparent,transparent 3px,rgba(0,0,0,.04) 3px,rgba(0,0,0,.04) 4px);border:4px solid #6b4a1a;border-radius:4px;box-shadow:4px 4px 12px rgba(0,0,0,.35);padding:14px;min-height:700px;display:flex;flex-direction:column;gap:12px}
-.cork-label{font-family:'Special Elite',serif;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:#5a3a0a;text-align:center;margin-bottom:4px}
+.cork-label{font-family:'Special Elite',serif;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--cork-text);text-align:center;margin-bottom:4px}
 .pin-item{background:var(--paper);border:1px solid var(--rule2);padding:8px 10px;position:relative;box-shadow:2px 2px 4px rgba(0,0,0,.2);font-size:11px;color:var(--ink2);line-height:1.5;transition:transform .15s}
 .pin-item:hover{transform:scale(1.03);z-index:10}
 .pin{position:absolute;top:-7px;left:50%;transform:translateX(-50%);width:12px;height:12px;border-radius:50%;box-shadow:0 2px 3px rgba(0,0,0,.4)}
@@ -306,7 +345,7 @@ input[type=text]::placeholder{color:var(--faded)}
 
 /* coffee cup */
 .coffee-cup-wrap{margin-top:auto;display:flex;flex-direction:column;align-items:center;padding-top:10px}
-.coffee-cup-label{font-family:'Special Elite',serif;font-size:8px;letter-spacing:.12em;color:#5a3a0a;text-transform:uppercase;margin-bottom:6px}
+.coffee-cup-label{font-family:'Special Elite',serif;font-size:8px;letter-spacing:.12em;color:var(--cork-text);text-transform:uppercase;margin-bottom:6px}
 .coffee-scene{position:relative;width:70px;height:60px}
 .saucer{width:70px;height:12px;background:linear-gradient(180deg,#d0c0a0,#b0a080);border-radius:50%;border:1px solid #8a7050;position:absolute;bottom:0;left:0;box-shadow:0 3px 6px rgba(0,0,0,.3)}
 .cup{width:52px;height:44px;background:linear-gradient(to right,#e8e0d0,#f5f0e8,#e0d8c8);border:2px solid #a09070;border-radius:4px 4px 10px 10px;position:absolute;left:9px;bottom:8px;box-shadow:2px 2px 4px rgba(0,0,0,.15)}
@@ -529,7 +568,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .cork-zoom{position:fixed;inset:0;background:rgba(26,18,8,.92);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .3s}
 .cork-zoom.open{opacity:1;pointer-events:all}
 .cork-zoom-inner{background:var(--cork);background-image:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.04) 3px,rgba(0,0,0,.04) 4px),repeating-linear-gradient(90deg,transparent,transparent 3px,rgba(0,0,0,.04) 3px,rgba(0,0,0,.04) 4px);border:4px solid #6b4a1a;border-radius:6px;box-shadow:4px 4px 24px rgba(0,0,0,.5);padding:28px 28px 24px;max-width:860px;width:92%;max-height:85vh;overflow-y:auto;position:relative}
-.cork-zoom-title{font-family:'Special Elite',serif;font-size:11px;letter-spacing:.25em;text-transform:uppercase;color:#5a3a0a;text-align:center;margin-bottom:20px;border-bottom:1px solid rgba(90,58,10,.2);padding-bottom:10px}
+.cork-zoom-title{font-family:'Special Elite',serif;font-size:11px;letter-spacing:.25em;text-transform:uppercase;color:var(--cork-text);text-align:center;margin-bottom:20px;border-bottom:1px solid var(--rule2);padding-bottom:10px}
 .cork-zoom-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
 .cork-zoom-pin{background:var(--paper);border:1px solid var(--rule2);padding:14px 14px 12px;position:relative;box-shadow:2px 3px 6px rgba(0,0,0,.22);border-radius:2px}
 .cork-zoom-pin .pin{position:absolute;top:-8px;left:50%;transform:translateX(-50%);width:14px;height:14px;border-radius:50%;box-shadow:0 2px 4px rgba(0,0,0,.4)}
@@ -537,10 +576,10 @@ input[type=text]::placeholder{color:var(--faded)}
 .cork-zoom-pin .pin-text{font-size:13px;color:var(--ink2);line-height:1.55}
 .cork-zoom-close{position:absolute;top:10px;right:12px;background:none;border:1px solid var(--rule2);color:var(--faded);font-family:'Special Elite',serif;font-size:11px;letter-spacing:.1em;padding:4px 10px;cursor:pointer;border-radius:2px;text-transform:uppercase}
 .cork-zoom-close:hover{color:var(--red);border-color:var(--red)}
-.cork-expand-hint{font-family:'Special Elite',serif;font-size:8px;letter-spacing:.15em;text-transform:uppercase;color:#8a6a2a;text-align:center;margin-top:4px;cursor:pointer;opacity:.7}
+.cork-expand-hint{font-family:'Special Elite',serif;font-size:8px;letter-spacing:.15em;text-transform:uppercase;color:var(--cork-text);text-align:center;margin-top:4px;cursor:pointer;opacity:.75}
 .cork-expand-hint:hover{opacity:1}
 .corkboard{cursor:pointer}
-.corkboard:hover .cork-label{color:#8b5e0a}
+.corkboard:hover .cork-label{color:var(--amber)}
 
 /* lightbox */
 .lightbox{position:fixed;inset:0;background:rgba(26,18,8,.92);z-index:1000;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .3s}
@@ -588,7 +627,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .ve-logo img{width:76px;height:76px;object-fit:contain;background:#100b06;border-radius:10px;padding:5px;border:2px solid var(--rule2);box-shadow:2px 2px 6px rgba(0,0,0,.22)}
 .ve-logo-text{}
 .ve-logo-name{font-family:"Special Elite",serif;font-size:26px;color:var(--ink);letter-spacing:.08em;font-weight:700;line-height:1.1}
-.ve-logo-tag{font-family:"Courier Prime",monospace;font-size:11.5px;letter-spacing:.22em;color:#1a1005;font-weight:700;text-transform:uppercase;margin-top:4px}
+.ve-logo-tag{font-family:"Courier Prime",monospace;font-size:11.5px;letter-spacing:.22em;color:var(--ink);font-weight:700;text-transform:uppercase;margin-top:4px}
 
 /* ================================================================
    MOBILE RESPONSIVE — 768px and below
@@ -1068,7 +1107,7 @@ input[type=text]::placeholder{color:var(--faded)}
   letter-spacing: .08em;
   background: var(--paper2);
   border: 1px solid var(--rule2);
-  color: #2e1f12;
+  color: var(--ink2);
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 2px;
@@ -1094,7 +1133,7 @@ input[type=text]::placeholder{color:var(--faded)}
   margin-bottom: 7px;
 }
 .footer-links a {
-  color: #2b1d0f;
+  color: var(--ink2);
   font-weight: 600;
   text-decoration: none;
   font-size: 11.5px;
@@ -1120,7 +1159,7 @@ input[type=text]::placeholder{color:var(--faded)}
   flex-wrap: wrap;
   gap: 12px;
   font-size: 10.5px;
-  color: #2f2012;
+  color: var(--ink2);
   font-weight: 600;
 }
 .footer-status-pill {
@@ -1347,8 +1386,57 @@ input[type=text]::placeholder{color:var(--faded)}
 .contact-btn:hover {
   opacity: .9;
 }
+.local-start-btn{padding:9px 18px;background:var(--green);color:var(--paper);border:none;border-radius:3px;font-family:'Special Elite',serif;font-size:12px;font-weight:700;letter-spacing:.06em;cursor:pointer;white-space:nowrap;transition:opacity .15s,background-color .15s}
+.local-start-btn:hover{opacity:.88}
+.google-signin-btn{width:100%;padding:10px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:3px;font-family:'Courier Prime',monospace;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);transition:background-color .15s,color .15s,border-color .15s}
+.google-signin-btn:hover{background:#f8f9fa}
+html[data-theme="night"] .google-signin-btn{background:var(--paper2);color:var(--ink);border-color:var(--rule2)}
+html[data-theme="night"] .google-signin-btn:hover{background:var(--paper3)}
+.logout-btn{background:none;border:none;cursor:pointer;font-family:'Special Elite',serif;font-size:10px;font-weight:700;color:var(--red);letter-spacing:.08em;padding:0 0 0 8px;text-transform:uppercase;transition:opacity .12s}
+.logout-btn:hover{opacity:.75}
+
+/* brass desk service-bell theme switcher */
+.theme-bell{position:fixed;right:18px;bottom:18px;width:56px;height:56px;z-index:10001;background:transparent;border:0;cursor:pointer;padding:0;display:grid;place-items:center;outline:none;-webkit-tap-highlight-color:transparent;transition:transform .18s ease}
+.theme-bell:hover{transform:translateY(-2px) scale(1.05)}
+.theme-bell:focus-visible{outline:2px solid var(--amber);outline-offset:4px;border-radius:50%}
+.theme-bell svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 3px 6px rgba(0,0,0,.35));transition:filter .35s ease}
+html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166,58,.55))}
+.theme-bell .bell-dome{transform-origin:28px 36px}
+.theme-bell .bell-plunger{transition:transform .12s ease}
+.theme-bell.ringing .bell-plunger{transform:translateY(3px)}
+.theme-bell.ringing .bell-dome{animation:bellWiggle .6s cubic-bezier(.36,.07,.19,.97)}
+.theme-bell::after{content:'';position:absolute;inset:6px;border-radius:50%;border:2px solid var(--amber);opacity:0;pointer-events:none}
+.theme-bell.ringing::after{animation:bellRipple .6s ease-out}
+@keyframes bellWiggle{0%,100%{transform:rotate(0)}15%{transform:rotate(-8deg)}35%{transform:rotate(8deg)}55%{transform:rotate(-5deg)}75%{transform:rotate(4deg)}}
+@keyframes bellRipple{0%{transform:scale(.6);opacity:.85}100%{transform:scale(1.65);opacity:0}}
+@media(max-width:640px){.theme-bell{right:12px;bottom:12px;width:46px;height:46px}}
+@media print{.theme-bell{display:none !important}}
 </style>
 </head>
+<body>
+<button id="themeBell" class="theme-bell" type="button" aria-label="Ring the bell to switch theme" title="Ring for night shift">
+  <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
+    <defs>
+      <linearGradient id="brassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f3d27a"/>
+        <stop offset="55%" stop-color="#b8862b"/>
+        <stop offset="100%" stop-color="#7a5512"/>
+      </linearGradient>
+    </defs>
+    <!-- base ellipse & plinth -->
+    <ellipse cx="28" cy="46" rx="22" ry="5.5" fill="#4a3114" stroke="#241607" stroke-width="1.5"/>
+    <rect x="10" y="40.5" width="36" height="5" rx="2" fill="url(#brassGrad)" stroke="#5c3e0a" stroke-width="1"/>
+    <!-- dome & plunger -->
+    <g class="bell-dome">
+      <g class="bell-plunger">
+        <rect x="26.2" y="13" width="3.6" height="5" rx="1" fill="#8f661b"/>
+        <ellipse cx="28" cy="12" rx="5.5" ry="2.6" fill="url(#brassGrad)" stroke="#5c3e0a" stroke-width="1"/>
+      </g>
+      <path d="M11 40.5 C11 24 18 17 28 17 C38 17 45 24 45 40.5 Z" fill="url(#brassGrad)" stroke="#5c3e0a" stroke-width="1.3"/>
+      <path d="M16 37 C17 26.5 21.5 21 27 20" fill="none" stroke="rgba(255,248,215,0.68)" stroke-width="2.2" stroke-linecap="round"/>
+    </g>
+  </svg>
+</button>
 <!-- LOGIN SCREEN — shown until Firebase auth or Local User session resolves -->
 <div id="loginScreen" style="display:none;position:fixed;inset:0;background:var(--desk);z-index:9999;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:20px;overflow-y:auto">
   <div style="text-align:center">
@@ -1356,54 +1444,51 @@ input[type=text]::placeholder{color:var(--faded)}
       <img src="/logo1.png" alt="Logo" style="width:72px;height:72px;border-radius:10px;background:#100b06;padding:5px;border:2px solid var(--rule2);box-shadow:3px 3px 8px rgba(0,0,0,.35);object-fit:contain" onerror="this.src='/logo2.png'">
       <div style="font-family:'Special Elite',serif;font-size:34px;color:var(--ink);letter-spacing:.08em;font-weight:700">Vimarzana Centrum</div>
     </div>
-    <div style="font-family:'Special Elite',serif;font-size:12px;font-weight:700;color:#1a1005;background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:4px 16px;border-radius:20px;letter-spacing:.2em;text-transform:uppercase;display:inline-block;margin-top:6px">Investigative Intelligence &amp; Credibility Verification</div>
+    <div style="font-family:'Special Elite',serif;font-size:12px;font-weight:700;color:var(--ink);background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:4px 16px;border-radius:20px;letter-spacing:.2em;text-transform:uppercase;display:inline-block;margin-top:6px">Investigative Intelligence &amp; Credibility Verification</div>
   </div>
   <div style="background:var(--paper);border:1px solid var(--rule2);padding:32px 36px;border-radius:4px;box-shadow:4px 4px 0 rgba(0,0,0,.18),8px 8px 0 rgba(0,0,0,.08);text-align:center;max-width:440px;width:100%">
     <div style="font-family:'Special Elite',serif;font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px">Access Investigation Terminal</div>
-    <div style="font-size:12px;color:#23170a;font-weight:600;margin-bottom:18px;line-height:1.5">Free instant on-device access. Zero setup, tracking, or cloud credentials required.</div>
+    <div style="font-size:12px;color:var(--ink2);font-weight:600;margin-bottom:18px;line-height:1.5">Free instant on-device access. Zero setup, tracking, or cloud credentials required.</div>
     
     <!-- 100% Free Instant Local Access Box -->
-    <div style="background:rgba(42,107,63,0.08);border:1.5px solid #2a6b3f;border-radius:4px;padding:16px 14px;margin-bottom:18px;text-align:left">
+    <div style="background:rgba(42,107,63,0.12);border:1.5px solid var(--green);border-radius:4px;padding:16px 14px;margin-bottom:18px;text-align:left">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <span style="font-family:'Special Elite',serif;font-size:11.5px;color:#184a26;font-weight:700;letter-spacing:.08em;text-transform:uppercase">⚡ Free Local Investigator (Instant Access)</span>
-        <span style="background:#2a6b3f;color:#fff;font-size:9.5px;padding:2px 7px;border-radius:3px;font-weight:700;letter-spacing:.05em">100% FREE</span>
+        <span style="font-family:'Special Elite',serif;font-size:11.5px;color:var(--green);font-weight:700;letter-spacing:.08em;text-transform:uppercase">⚡ Free Local Investigator (Instant Access)</span>
+        <span style="background:var(--green);color:var(--paper);font-size:9.5px;padding:2px 7px;border-radius:3px;font-weight:700;letter-spacing:.05em">100% FREE</span>
       </div>
-      <label style="display:block;font-size:10px;font-family:'Special Elite',serif;color:#1c1309;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px;font-weight:700">Investigator Handle</label>
+      <label style="display:block;font-size:10px;font-family:'Special Elite',serif;color:var(--ink);letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px;font-weight:700">Investigator Handle</label>
       <div style="display:flex;gap:8px">
         <input type="text" id="localNameInput" placeholder="e.g. Agent Mulder or Local User" value="Local User"
                onkeydown="if(event.key==='Enter') window.signInLocalUser()"
                style="flex:1;background:var(--paper2);border:1px solid var(--rule2);padding:9px 12px;font-family:'Courier Prime',monospace;font-size:12px;color:var(--ink);font-weight:700;border-radius:2px;outline:none">
-        <button onclick="window.signInLocalUser()"
-                style="padding:9px 18px;background:#2a6b3f;color:#fff;border:none;border-radius:3px;font-family:'Special Elite',serif;font-size:12px;font-weight:700;letter-spacing:.06em;cursor:pointer;white-space:nowrap;transition:background .15s"
-                onmouseover="this.style.background='#1f5230'" onmouseout="this.style.background='#2a6b3f'">
+        <button class="local-start-btn" onclick="window.signInLocalUser()">
           Start Free →
         </button>
       </div>
-      <div style="font-size:10.5px;color:#2f2113;margin-top:8px;line-height:1.4;font-weight:600">
-        ✓ Unlimited multi-source analysis &nbsp;•&nbsp; ✓ Live web intelligence &nbsp;•&nbsp; ✓ Local SQLite case file archive
+      <div style="font-size:10.5px;color:var(--ink2);margin-top:8px;line-height:1.4;font-weight:600">
+        ✓ Unlimited multi-source analysis &nbsp;•&nbsp; ✓ Live web intelligence &nbsp;•&nbsp; ✓ Case file archive
       </div>
     </div>
 
-    <div style="display:flex;align-items:center;gap:10px;margin:14px 0 12px 0;color:#2d1f11;font-size:9.5px;font-weight:700;letter-spacing:.15em;text-transform:uppercase">
+    <div style="display:flex;align-items:center;gap:10px;margin:14px 0 12px 0;color:var(--faded);font-size:9.5px;font-weight:700;letter-spacing:.15em;text-transform:uppercase">
       <div style="flex:1;height:1px;background:var(--rule2)"></div>
       <span>Optional Cloud Sync</span>
       <div style="flex:1;height:1px;background:var(--rule2)"></div>
     </div>
 
-    <button onclick="window.handleGoogleSignInClick()"
-            style="width:100%;padding:10px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:3px;font-family:'Courier Prime',monospace;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);transition:background .15s">
+    <button class="google-signin-btn" onclick="window.handleGoogleSignInClick()">
       <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
       Sign in with Google (Cross-Device Sync)
     </button>
 
-    <div id="googleConfigNote" style="display:none;margin-top:10px;padding:10px 12px;background:#fef9e7;border:1px solid #e0c870;border-radius:4px;font-size:10.5px;color:#4a3800;text-align:left;line-height:1.45">
+    <div id="googleConfigNote" style="display:none;margin-top:10px;padding:10px 12px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:4px;font-size:10.5px;color:var(--ink);text-align:left;line-height:1.45">
       <strong>ℹ️ Why is Google Sign-In not connecting?</strong><br>
-      Google Sign-In uses Firebase OAuth to sync case files across separate computers. Because Firebase web keys are not configured in <code>index.html</code>, Google OAuth is disabled.<br><br>
+      Google Sign-In uses Firebase OAuth to sync case files across separate computers. Because Firebase web keys are not configured, Google OAuth is disabled.<br><br>
       <strong>Good news:</strong> You don't need Google Sign-In! Click <strong>Start Free</strong> above to use 100% of the forensic investigative features locally.
     </div>
   </div>
-  <div style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:6px 18px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:#1c1309;letter-spacing:.08em;text-align:center">
-    🔒 100% PRIVATE &bull; LOCAL SQLITE ARCHIVE &bull; ZERO TRACKING
+  <div style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:6px 18px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.08em;text-align:center">
+    🔒 100% PRIVATE &bull; SESSION-ISOLATED ARCHIVE &bull; ZERO TRACKING
   </div>
 </div>
 
@@ -1770,8 +1855,8 @@ input[type=text]::placeholder{color:var(--faded)}
 <!-- USER BADGE — shows logged-in user name + sign out -->
 <div id="userBadge" style="position:fixed;top:12px;right:12px;z-index:900;display:flex;align-items:center;gap:8px;background:var(--paper);border:1.5px solid var(--rule2);padding:6px 12px 6px 8px;border-radius:50px;box-shadow:2px 2px 6px rgba(0,0,0,.18)">
   <img id="userAvatar" src="" alt="" style="width:22px;height:22px;border-radius:50%;display:none">
-  <span id="userEmail" style="font-family:'Special Elite',serif;font-size:11px;font-weight:700;color:#181007;letter-spacing:.06em;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-  <button onclick="window.handleSignOut()" title="Sign out / Switch investigator" style="background:none;border:none;cursor:pointer;font-family:'Special Elite',serif;font-size:10px;font-weight:700;color:#8b1a1a;letter-spacing:.08em;padding:0 0 0 8px;text-transform:uppercase;transition:color .12s" onmouseover="this.style.color='#b82828'" onmouseout="this.style.color='#8b1a1a'">↩ Log Out</button>
+  <span id="userEmail" style="font-family:'Special Elite',serif;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.06em;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+  <button class="logout-btn" onclick="window.handleSignOut()" title="Sign out / Switch investigator">↩ Log Out</button>
 </div>
 
 <script>
@@ -1941,9 +2026,9 @@ function renderPhotos(photos) {
   cards.innerHTML = items.map((p,i) => {
     const imgUrl = safeUrl(p.image_url);
     const imgContent = imgUrl
-      ? `<img src="${esc(imgUrl)}" alt="${esc(p.label)}"
-              style="width:100%;height:55px;object-fit:contain;display:block;background:#f5f0e8"
-              onerror="this.style.display='none'">`
+      ? `<img src="${esc(imgUrl)}" alt="${esc(p.label)}" data-icon="${esc(p.icon||'📄')}"
+              style="width:100%;height:55px;object-fit:contain;display:block;background:var(--paper2)"
+              onerror="photoFallback(this)">`
       : `<div style="width:100%;height:55px;display:flex;align-items:center;justify-content:center;background:var(--paper3);font-size:22px">${esc(p.icon)}</div>`;
     return `<div class="photo ${pos[i]||''}">
       ${imgContent}
@@ -2451,6 +2536,14 @@ function newInvestigation() {
   showScreen('landing'); // historyBtn stays visible on landing (only hidden during loading)
 }
 function esc(s) { if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function photoFallback(img, icon) {
+  if (!img) return;
+  const glyph = icon || img.getAttribute('data-icon') || '📄';
+  const ph = document.createElement('div');
+  ph.style.cssText = 'width:100%;height:55px;display:flex;align-items:center;justify-content:center;background:var(--paper3);font-size:22px';
+  ph.textContent = glyph;
+  img.replaceWith(ph);
+}
 function safeUrl(u) {
   if (!u || typeof u !== 'string') return '';
   const trimmed = u.trim();
@@ -3215,5 +3308,75 @@ document.addEventListener('DOMContentLoaded', () => {
 </div>
 
 </div><!-- end appRoot -->
+<script>
+(function(){
+  let bellCtx = null;
+  function playBellDing() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!bellCtx) bellCtx = new AC();
+      if (bellCtx.state === 'suspended') bellCtx.resume();
+      const t = bellCtx.currentTime;
+      const partials = [
+        [2093, 0.35],
+        [2637, 0.18],
+        [5274, 0.06],
+      ];
+      partials.forEach(([freq, peak]) => {
+        const osc = bellCtx.createOscillator();
+        const gain = bellCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(peak, t + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+        osc.connect(gain);
+        gain.connect(bellCtx.destination);
+        osc.start(t);
+        osc.stop(t + 1.5);
+      });
+    } catch (e) {}
+  }
+
+  function syncBellState() {
+    const bell = document.getElementById('themeBell');
+    if (!bell) return;
+    const isNight = document.documentElement.getAttribute('data-theme') === 'night';
+    bell.title = isNight ? 'Ring for day shift' : 'Ring for night shift';
+  }
+
+  function toggleTheme() {
+    const html = document.documentElement;
+    const nextNight = html.getAttribute('data-theme') !== 'night';
+    if (nextNight) {
+      html.setAttribute('data-theme', 'night');
+      html.style.colorScheme = 'dark';
+      try { localStorage.setItem('vimarzana_theme', 'night'); } catch (e) {}
+    } else {
+      html.removeAttribute('data-theme');
+      html.style.colorScheme = 'light';
+      try { localStorage.setItem('vimarzana_theme', 'day'); } catch (e) {}
+    }
+    syncBellState();
+    if (typeof _drawFlatLine === 'function' && document.getElementById('panel-voice')?.classList.contains('active')) {
+      _drawFlatLine();
+    }
+  }
+
+  const bell = document.getElementById('themeBell');
+  if (bell) {
+    syncBellState();
+    bell.addEventListener('click', () => {
+      playBellDing();
+      bell.classList.remove('ringing');
+      void bell.offsetWidth;
+      bell.classList.add('ringing');
+      setTimeout(() => bell.classList.remove('ringing'), 650);
+      setTimeout(toggleTheme, 120);
+    });
+  }
+})();
+</script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 """
-pdf_export.py  v13.2
-====================
+pdf_export.py
+=============
 Full case file PDF — includes images, credibility graphs,
 evidence charts, and per-claim score badges. Matches UI visually.
 
@@ -45,7 +45,7 @@ TW = W - ML - MR
 
 _HEADERS = {
     "User-Agent": (
-        "VimarzanaCentrum/13.2 (https://vimarzanacentrum.org; "
+        "VimarzanaCentrum/1.0 (https://vimarzanacentrum.org; "
         "contact: forensics@vimarzanacentrum.org) Python-Requests/ReportLab"
     )
 }

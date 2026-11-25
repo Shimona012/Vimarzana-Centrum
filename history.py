@@ -68,7 +68,7 @@ elif _CREDS_FILE and Path(_CREDS_FILE).exists():
 
 # ── SQLite fallback setup ──────────────────────────────────────────────────────
 
-_DB_PATH = Path(__file__).parent / "data" / "history.db"
+_DB_PATH = (Path(os.environ["DATA_DIR"]) if os.environ.get("DATA_DIR") else Path(__file__).parent / "data") / "history.db"
 
 
 @contextmanager

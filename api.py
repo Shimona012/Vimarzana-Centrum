@@ -44,10 +44,22 @@ from slowapi.errors import RateLimitExceeded
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
+APP_VERSION = "13.14.0"
 MAX_FILE_BYTES = 25 * 1024 * 1024  # 25MB upload limit
 _CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 
-limiter = Limiter(key_func=get_remote_address, default_limits=["200/hour"])
+
+def _client_key(request: Request) -> str:
+    """Resolve client IP for rate limiting, respecting reverse-proxy X-Forwarded-For."""
+    xff = request.headers.get("X-Forwarded-For", "").strip()
+    if xff:
+        last_ip = xff.split(",")[-1].strip()
+        if last_ip:
+            return last_ip
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=_client_key, default_limits=["200/hour"])
 
 from ingestion import ingest, ingest_youtube, _is_youtube
 from case_generator import generate_case_file
@@ -86,7 +98,7 @@ async def lifespan(app: FastAPI):
 disable_docs = os.getenv("DISABLE_OPENAPI_DOCS", "").strip().lower() in ("1", "true", "yes")
 app = FastAPI(
     title="Vimarzana Centrum",
-    version="13.2.0",
+    version=APP_VERSION,
     lifespan=lifespan,
     docs_url=None if disable_docs else "/docs",
     redoc_url=None if disable_docs else "/redoc",
@@ -129,7 +141,7 @@ async def root():
     index_path = BASE_DIR / "index.html"
     if index_path.exists():
         return FileResponse(index_path, media_type="text/html")
-    return {"message": "Vimarzana Centrum API is active", "version": "13.2.0"}
+    return {"message": "Vimarzana Centrum API is active"}
 
 
 @app.get("/wattback")
@@ -191,7 +203,6 @@ def health():
     auth_mode  = "firebase_strict" if (fb_ready and strict) else ("firebase" if fb_ready else "local_bypass")
     return {
         "status":    "ok",
-        "version":   "13.2.0",
         "groq":      "configured" if groq_set   else "MISSING — set GROQ_API_KEY",
         "tavily":    "configured" if tavily_set else "optional — set TAVILY_API_KEY for real evidence",
         "firebase":  "connected"  if fb_ready   else "not configured (using SQLite fallback)",
