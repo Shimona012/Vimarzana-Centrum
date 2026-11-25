@@ -4,14 +4,15 @@ vimarzana_centrum / image_fetcher.py
 Fetches real free images for case file exhibits.
 
 Strategy (all free, no keys):
-  1. Wikipedia REST summary API — article lead image (relevance-checked)
-  2. Wikimedia Commons — bitmap file search (relevance- and filename-filtered)
+  1. Wikipedia REST summary API — article lead image (anchored + relevance-checked)
+  2. Wikimedia Commons — bitmap file search (anchored + relevance- and filename-filtered)
 
 If all fail, image_url is left as None and the frontend shows the
 emoji/icon placeholder card instead (expected, not a bug).
 """
 
 import logging
+import math
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -35,8 +36,17 @@ _STOP = {
 }
 _STOPWORDS = _STOP
 
+_META_WORDS = {
+    "screenshot", "screenshots", "article", "post", "posts", "tweet",
+    "document", "documents", "chart", "graph", "report", "blueprint",
+    "listing", "poster", "data", "photo", "image", "record", "evidence",
+    "exhibit", "social", "media", "news", "headline", "quote", "statement",
+    "website", "homepage", "page", "official", "archival", "map",
+}
+
 _BAD_FILE_RE = re.compile(
-    r"(logo|icon|flag|coat[_ ]of[_ ]arms|seal|signature|symbol|blank|map_of|locator)",
+    r"(logos?|icons?|flag|coat[_ ]of[_ ]arms|seal|signature|symbol|blank|map_of|locator|"
+    r"screenshot|collage|montage|homepage|website|banner|infographic)",
     re.I,
 )
 
@@ -49,13 +59,37 @@ def _tokens(s: str) -> list[str]:
     return [w for w in words if len(w) >= 3 and w not in _STOPWORDS]
 
 
+def _clean_query(q: str) -> str:
+    """Strip meta/abstract words (screenshot, article, post, etc.) from a query string."""
+    if not q or not isinstance(q, str):
+        return ""
+    kept = []
+    for raw in re.split(r"\s+", q.strip()):
+        core = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", raw)
+        if not core:
+            continue
+        if core.lower() in _META_WORDS:
+            continue
+        kept.append(raw)
+    return " ".join(kept).strip()
+
+
 def _relevant(query: str, title: str) -> bool:
-    """Return True if at least one meaningful query token appears in the lowercased title."""
+    """Return True if at least ceil(n/2) query tokens appear in the lowercased title."""
     q_tokens = _tokens(query)
     if not q_tokens:
         return False
     t_lower = (title or "").lower()
-    return any(tok in t_lower for tok in q_tokens)
+    matched = sum(1 for tok in q_tokens if tok in t_lower)
+    return matched >= max(1, math.ceil(len(q_tokens) / 2))
+
+
+def _anchored(text: str, anchors: set[str] | None = None) -> bool:
+    """Return True if any case entity/subject anchor token appears in text, or if anchors is empty."""
+    if not anchors:
+        return True
+    t_lower = (text or "").lower()
+    return any(tok in t_lower for tok in anchors)
 
 
 def _has_bad_file_pattern(query: str, title: str) -> bool:
@@ -76,9 +110,10 @@ def fetch_exhibit_images(
 ) -> list[dict]:
     """
     Fetch a real relevant image for each exhibit.
-    Each exhibit gets a distinct angle and deduplicated URL across exhibits.
+    Anchors queries to case entities/subject and deduplicates URLs across exhibits.
     """
     entities = entities or []
+    anchors = set(_tokens(" ".join(entities + [subject, dominant_topic])))
     queries_per_exhibit = _build_queries(dominant_topic, subject, entities)
     used_urls: set[str] = set()
     url_lock = threading.Lock()
@@ -98,23 +133,30 @@ def fetch_exhibit_images(
         label_raw = str(photo.get("label", "") or "")
         label_clean = re.sub(r"^Exhibit\s+[A-Z]\s*[-—:]\s*", "", label_raw, flags=re.I).strip()
 
+        raw_candidates = [
+            _clean_query(photo_q),
+            _clean_query(label_clean),
+        ] + queries_per_exhibit[idx % len(queries_per_exhibit)]
+
         query_list = []
-        if photo_q and len(photo_q.split()) <= 5:
-            query_list.append(photo_q)
-        if label_clean and len(label_clean.split()) <= 4 and label_clean not in query_list:
-            query_list.append(label_clean)
-        for q in queries_per_exhibit[idx % len(queries_per_exhibit)]:
-            if q and q not in query_list:
-                query_list.append(q)
+        seen_q = set()
+        for q in raw_candidates:
+            q_s = (q or "").strip()
+            if not q_s or q_s.lower() in seen_q:
+                continue
+            if not _anchored(q_s, anchors):
+                continue
+            seen_q.add(q_s.lower())
+            query_list.append(q_s)
 
         url = None
-        used_query = query_list[0] if query_list else dominant_topic
+        used_query = query_list[0] if query_list else (_clean_query(photo_q) or dominant_topic)
 
         for q in query_list:
             with url_lock:
                 skip = set(used_urls)
 
-            wp_cand = _fetch_wikipedia_lead_image(q)
+            wp_cand = _fetch_wikipedia_lead_image(q, anchors=anchors)
             if wp_cand and wp_cand not in skip:
                 claimed = _try_claim(wp_cand)
                 if claimed:
@@ -124,7 +166,7 @@ def fetch_exhibit_images(
 
             with url_lock:
                 skip = set(used_urls)
-            wm_cand = _fetch_wikimedia(q, exclude_urls=skip)
+            wm_cand = _fetch_wikimedia(q, exclude_urls=skip, anchors=anchors)
             if wm_cand:
                 claimed = _try_claim(wm_cand)
                 if claimed:
@@ -177,17 +219,20 @@ def _build_queries(topic: str, subject: str, entities: list[str]) -> list[list[s
         # Exhibit D — secondary context angle
         [q for q in [
             f"{second_entity}" if second_entity else "",
-            f"{core} data" if core else "",
             short_subject,
             core,
         ] if q],
     ]
 
 
-def _fetch_wikimedia(query: str, exclude_urls: set[str] | None = None) -> str | None:
+def _fetch_wikimedia(
+    query: str,
+    exclude_urls: set[str] | None = None,
+    anchors: set[str] | None = None,
+) -> str | None:
     """
     Wikimedia Commons image search — free, no key, CC-licensed.
-    Filters out irrelevant titles and non-photographic symbols/logos/maps.
+    Filters out irrelevant titles, unanchored files, and non-photographic symbols/logos/screenshots.
     """
     if not query or len(query.strip()) < 2:
         return None
@@ -221,6 +266,8 @@ def _fetch_wikimedia(query: str, exclude_urls: set[str] | None = None) -> str | 
                 continue
             if not _relevant(query, title):
                 continue
+            if not _anchored(title, anchors):
+                continue
 
             info = page.get("imageinfo", [{}])[0]
             url = info.get("thumburl") or info.get("url", "")
@@ -228,7 +275,7 @@ def _fetch_wikimedia(query: str, exclude_urls: set[str] | None = None) -> str | 
             w = info.get("thumbwidth", 0)
             h = info.get("thumbheight", 0)
 
-            if not url or url in exclude_urls:
+            if not url or url in exclude_urls or _has_bad_file_pattern(query, url):
                 continue
             if any(x in mime for x in ("svg", "gif", "tiff")):
                 continue
@@ -246,9 +293,9 @@ def _fetch_wikimedia(query: str, exclude_urls: set[str] | None = None) -> str | 
     return None
 
 
-def _fetch_wikipedia_lead_image(query: str) -> str | None:
+def _fetch_wikipedia_lead_image(query: str, anchors: set[str] | None = None) -> str | None:
     """
-    Wikipedia REST summary API — returns a relevance-verified article lead image.
+    Wikipedia REST summary API — returns a relevance- and anchor-verified article lead image.
     Prefers 300px+ thumbnail over full-res originalimage for fast UI & PDF rendering.
     """
     if not query or len(query.strip()) < 2:
@@ -274,7 +321,7 @@ def _fetch_wikipedia_lead_image(query: str) -> str | None:
         chosen_title = None
         for item in results:
             t = item.get("title", "")
-            if _relevant(query, t) and not _has_bad_file_pattern(query, t):
+            if _relevant(query, t) and _anchored(t, anchors) and not _has_bad_file_pattern(query, t):
                 chosen_title = t
                 break
         if not chosen_title:

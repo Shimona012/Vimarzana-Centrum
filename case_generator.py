@@ -239,11 +239,11 @@ Return EXACTLY this JSON structure (all fields required):
   "photos": [
     {{
       "id": "<assign a unique id like photo_1>",
-      "label": "Exhibit A — description",
+      "label": "Exhibit A — <that concrete subject>",
       "caption": "what this exhibit represents",
       "icon": "📄",
       "exhibit": "EXHIBIT A",
-      "search_query": "2-4 word query specifically tailored to this exhibit image"
+      "search_query": "exact Wikipedia article title of the real person/place/building/organisation/object shown (2-4 words)"
     }}
   ],
 
@@ -285,7 +285,7 @@ RULES:
 - contradictions: 1-3 items (omit array if none found)
 - perspectives: exactly 3 groups (supporting, opposing, contextual), 2-3 items each
 - sticky_notes: exactly 4, different colors (#f5e96a yellow, #b8f0a0 green, #a8d0f8 blue, #ffc8a0 orange). Each note MUST reference a specific claim, entity, number, or contradiction from THIS case — never generic process commentary like "reviewing evidence" or "checking sources".
-- photos: exactly 4, icons from: 📄 📊 🔬 🗺️ 📰 📋 🧪 📡
+- photos: exactly 4, icons from: 📄 📊 🔬 🗺️ 📰 📋 🧪 📡. Each exhibit MUST depict a concrete, photographable real-world subject explicitly named in the claims (a person, place, building, organisation, object or historic event) and its search_query MUST be that subject's Wikipedia article title. NEVER use screenshots, articles, posts, tweets, documents, charts, graphs, logos, blueprints, listings, or abstract concepts as exhibits. Use 4 different subjects where possible.
 - corkboard_pins: 5-7 items
 - follow_up_questions: exactly 4
 - all percentages in credibility must sum to 100 (supporting + opposing + neutral)

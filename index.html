@@ -382,6 +382,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .photo1{transform:rotate(3deg);top:0;right:0;z-index:3}
 .photo2{transform:rotate(-5deg);top:4px;right:8px;z-index:2}
 .photo3{transform:rotate(1deg);top:8px;right:4px;z-index:1}
+.photo4{transform:rotate(-3deg);top:12px;right:12px;z-index:0}
 .photo-stack:hover .photo1{transform:rotate(5deg) translate(4px,-4px)}
 #photoCards{position:relative;width:106px;height:90px}
 .photo-img{width:100%;height:55px;background:var(--paper3);display:flex;align-items:center;justify-content:center;font-size:22px;position:relative;overflow:hidden;flex-direction:column;gap:2px}
@@ -1782,7 +1783,7 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
       </div>
       <div class="photo-stack" id="photoStack" onclick="openLightbox(0)" title="Click to view exhibits">
         <div id="photoCards"></div>
-        <div class="photo-hint">click to open ↗</div>
+        <div class="photo-hint">click to open all exhibits ↗</div>
       </div>
       <div class="stickies-wrap">
         <div class="sticky-stack" id="stickyStack"></div>
@@ -2019,10 +2020,10 @@ function renderCorkboard(pins) {
 
 /* photos */
 function renderPhotos(photos) {
-  const pos = ['photo3','photo2','photo1'];
+  const pos = ['photo1','photo2','photo3','photo4'];
   const cards = document.getElementById('photoCards');
   if (!cards) return;
-  const items = photos.slice(0,3);
+  const items = photos.slice(0,4);
   cards.innerHTML = items.map((p,i) => {
     const imgUrl = safeUrl(p.image_url);
     const imgContent = imgUrl
