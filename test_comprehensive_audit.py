@@ -659,6 +659,10 @@ def t_frontend_hardening_static_check():
             assert "credentials: 'same-origin'" in txt, "same-origin HttpOnly cookie credentials missing in index.html"
             assert "Firebase Console" not in txt and "Firebase web keys are not configured" not in txt, "Leaked dev config copy in index.html"
             assert "loadSampleCase()" in txt, "Sample case launcher missing in index.html"
+            assert ".mobile-topbar" in txt, "Mobile topbar layout missing in index.html"
+            assert ".perspective-map{grid-template-columns:1fr" in txt, "Mobile perspective-map stacking missing in index.html"
+            assert ".con-pair{grid-template-columns:1fr" in txt, "Mobile contradiction-pair stacking missing in index.html"
+            assert "#stickyStack.sticky-stack{" in txt, "Mobile sticky grid override missing in index.html"
         else:
             assert "X-Local-Session" in txt, f"X-Local-Session header missing in {fname}"
 

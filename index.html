@@ -217,6 +217,7 @@ html[data-theme="night"]{
   color-scheme:dark;
 }
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html,body{overflow-x:clip}
 body{background:var(--desk);background-image:repeating-linear-gradient(91deg,transparent 0,transparent 58px,rgba(0,0,0,.025) 58px,rgba(0,0,0,.025) 59px),repeating-linear-gradient(180deg,transparent 0,transparent 78px,rgba(0,0,0,.02) 78px,rgba(0,0,0,.02) 79px);font-family:'Courier Prime',monospace;color:var(--ink);font-size:13px;line-height:1.7;min-height:100vh}
 body,.landing-card,.page-sheet,.history-sidebar,.input-body,.loading-card,.site-footer,.site-modal-box,.cred-block,.summary-box,.claim-card,.ev-card,.persp-card,.consensus-block,.corkboard{transition:background-color .35s,color .35s,border-color .35s}
 html[data-theme="night"] .landing-card,
@@ -373,6 +374,8 @@ input[type=text]::placeholder{color:var(--faded)}
 .photo4{transform:rotate(-3deg);top:12px;right:12px;z-index:0}
 .photo-stack:hover .photo1{transform:rotate(5deg) translate(4px,-4px)}
 #photoCards{position:relative;width:106px;height:90px}
+.photo-thumb{width:100%;height:55px;object-fit:contain;display:block;background:var(--paper2)}
+.photo-fallback{width:100%;height:55px;display:flex;align-items:center;justify-content:center;background:var(--paper3);font-size:22px}
 .photo-img{width:100%;height:55px;background:var(--paper3);display:flex;align-items:center;justify-content:center;font-size:22px;position:relative;overflow:hidden;flex-direction:column;gap:2px}
 .photo-img::after{content:'';position:absolute;inset:0;background-image:repeating-radial-gradient(ellipse at 50% 50%,transparent 0,transparent 4px,rgba(139,105,20,.07) 4px,rgba(139,105,20,.07) 5px)}
 .photo-type-label{position:absolute;bottom:2px;right:3px;font-size:7px;color:var(--faded);font-family:"Special Elite",serif;letter-spacing:.08em;z-index:2;opacity:.7}
@@ -547,6 +550,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .sig-line{width:180px;height:1px;background:var(--ink);margin-bottom:4px}
 .sig-name{font-family:'Special Elite',serif;font-size:11px;color:var(--ink);letter-spacing:.08em}
 .sig-title{font-size:9px;letter-spacing:.15em;color:var(--faded);text-transform:uppercase}
+.sig-actions{display:flex;flex-direction:column;gap:8px}
 .new-btn{font-family:'Special Elite',serif;font-size:10px;letter-spacing:.15em;color:var(--faded);border:1px solid var(--rule2);padding:6px 14px;background:none;cursor:pointer;text-transform:uppercase;border-radius:2px;transition:all .12s}
 .new-btn:hover{background:var(--amber-bg);color:var(--amber);border-color:var(--amber)}
 .pdf-btn{font-family:'Special Elite',serif;font-size:10px;letter-spacing:.15em;color:var(--paper);border:1px solid var(--ink);padding:6px 14px;background:var(--ink);cursor:pointer;text-transform:uppercase;border-radius:2px;transition:all .12s}
@@ -618,152 +622,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .ve-logo-name{font-family:"Special Elite",serif;font-size:26px;color:var(--ink);letter-spacing:.08em;font-weight:700;line-height:1.1}
 .ve-logo-tag{font-family:"Courier Prime",monospace;font-size:11.5px;letter-spacing:.22em;color:var(--ink);font-weight:700;text-transform:uppercase;margin-top:4px}
 
-/* ================================================================
-   MOBILE RESPONSIVE — 768px and below
-   ================================================================ */
-@media (max-width: 768px) {
-
-  /* landing */
-  #landing { padding: 16px 12px; }
-  .landing-card { padding: 28px 20px; box-shadow: 3px 3px 0 rgba(0,0,0,.15); }
-  .lc-title { font-size: 24px; }
-  .l-coffee { display: none; }
-  .itab { padding: 5px 10px; font-size: 10px; }
-  .dropzone { padding: 20px 12px; }
-  .landing-footer { font-size: 9px; white-space: normal; text-align: center; }
-
-  /* case file — stack vertically */
-  #casefile { padding: 12px 8px 60px; }
-  .desk-scene {
-    flex-direction: column;
-    gap: 16px;
-    align-items: stretch;
-  }
-
-  /* hide corkboard sidebar on mobile — user accesses via zoom modal */
-  .corkboard {
-    width: 100% !important;
-    min-height: unset !important;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px;
-  }
-  .cork-label { width: 100%; }
-  .cork-expand-hint { width: 100%; }
-  #corkPins { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
-  .pin-item { width: calc(50% - 4px); font-size: 10px; }
-
-  /* stickies — move below file, horizontal scroll */
-  .stickies-wrap {
-    position: static;
-    width: 100%;
-    display: flex;
-    overflow-x: auto;
-    gap: 10px;
-    padding: 8px 0;
-  }
-  .sticky-stack { position: static; width: auto; }
-  .sticky {
-    position: static !important;
-    width: 150px !important;
-    flex-shrink: 0;
-    transform: none !important;
-  }
-  .sticky-hint { display: none; }
-
-  /* page sheet */
-  .page-sheet {
-    padding: 22px 18px 36px 24px;
-    box-shadow: 2px 2px 0 rgba(0,0,0,.12);
-  }
-  .page-sheet::before { left: 14px; }
-  .hole { left: 6px; }
-
-  /* photo stack — smaller */
-  .photo-stack { width: 80px; height: 70px; top: 8px; right: 12px; }
-  .photo { width: 68px; height: 56px; }
-  .photo-img { height: 40px; }
-  .binder-wrap { right: 36px; }
-
-  /* page header */
-  .page-header { padding-right: 90px; flex-wrap: wrap; gap: 8px; }
-  .case-ref-num { font-size: 16px; }
-  .stamps { gap: 4px; }
-  .stamp { font-size: 7px; padding: 3px 6px; }
-
-  /* subject title */
-  .subject-title { font-size: 15px; }
-
-  /* credibility block — stack vertically */
-  .cred-block { flex-direction: column; align-items: flex-start; gap: 14px; padding: 14px; }
-  .cbar-label { width: 130px; font-size: 9px; }
-
-  /* folder tabs */
-  .folder-tab { padding: 5px 12px; font-size: 10px; letter-spacing: .06em; }
-
-  /* evidence table */
-  .ev-table { font-size: 10px; }
-  .ev-source { min-width: 80px; }
-
-  /* perspectives */
-  .persp-cols { flex-direction: column; gap: 10px; }
-
-  /* follow-up list */
-  .followup-list li { font-size: 11px; }
-
-  /* lightbox */
-  .lb-inner { width: 96%; }
-  .lb-prev { left: -14px; width: 32px; height: 32px; font-size: 13px; }
-  .lb-next { right: -14px; width: 32px; height: 32px; font-size: 13px; }
-  .lb-img { height: 200px; }
-
-  /* signature */
-  .sig-block { padding: 20px 14px; }
-  .sig-name { font-size: 18px; }
-
-  /* history sidebar — full width on mobile */
-  .history-sidebar {
-    width: 100% !important;
-    max-width: 100% !important;
-    border-radius: 0;
-    top: 0;
-    bottom: 0;
-    left: 0 !important;
-    right: 0 !important;
-  }
-
-  /* error toast — full width */
-  .error-toast { width: 90%; white-space: normal; text-align: center; bottom: 16px; }
-
-  /* cork zoom modal */
-  .cork-zoom-inner { width: 98%; padding: 18px 12px; }
-  .cork-zoom-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-
-  /* annotations hidden on mobile — no space */
-  .annotation { display: none; }
-
-  /* coffee cup — hide on mobile */
-  .coffee-cup-wrap { display: none; }
-  .coffee-ring { display: none; }
-  .cr1, .cr2 { display: none; }
-
-  /* page nav */
-  .pnav-btn { padding: 4px 10px; font-size: 10px; }
-
-  /* loading card */
-  .loading-card { padding: 28px 20px; }
-}
-
-@media (max-width: 420px) {
-  .lc-title { font-size: 20px; }
-  .folder-tab { padding: 4px 8px; font-size: 9px; letter-spacing: .03em; }
-  .pin-item { width: 100%; }
-  .cork-zoom-grid { grid-template-columns: 1fr; }
-  .page-sheet { padding: 18px 14px 30px 20px; }
-  .ve-logo-name { font-size: 17px; }
-  .case-ref-num { font-size: 14px; }
-}
+/* Consolidated mobile responsive rules appear at the end of <style> to preserve cascade precedence. */
 
 
 .bio-eye-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:28px;position:relative}
@@ -902,7 +761,7 @@ input[type=text]::placeholder{color:var(--faded)}
 @keyframes bioCircuit{from{opacity:.15}to{opacity:.5}}
 
 /* history sidebar */
-.history-sidebar{position:fixed;top:0;left:0;bottom:0;width:300px;background:var(--paper);border-right:1px solid var(--rule2);z-index:500;transform:translateX(-100%);transition:transform .3s ease;display:flex;flex-direction:column;box-shadow:4px 0 20px rgba(0,0,0,.15)}
+.history-sidebar{position:fixed;top:0;left:0;bottom:0;width:300px;background:var(--paper);border-right:1px solid var(--rule2);z-index:960;transform:translateX(-100%);transition:transform .3s ease;display:flex;flex-direction:column;box-shadow:4px 0 20px rgba(0,0,0,.15)}
 .history-sidebar.open{transform:translateX(0)}
 .hs-header{padding:20px 18px 14px;border-bottom:1px solid var(--rule2);display:flex;align-items:center;justify-content:space-between}
 .hs-title{font-family:"Special Elite",serif;font-size:15px;color:var(--ink);letter-spacing:.05em}
@@ -927,7 +786,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .hs-stats{padding:12px 16px;border-top:1px solid var(--rule2);background:var(--paper2)}
 .hs-stats-row{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--faded);margin-bottom:3px}
 .hs-stats-val{font-family:"Special Elite",serif;color:var(--ink);font-size:11px}
-.history-overlay{position:fixed;inset:0;background:rgba(26,18,8,.4);z-index:499;display:none}
+.history-overlay{position:fixed;inset:0;background:rgba(26,18,8,.4);z-index:950;display:none}
 .history-overlay.open{display:block}
 
 /* history trigger button */
@@ -1042,10 +901,10 @@ input[type=text]::placeholder{color:var(--faded)}
   box-shadow: inset 0 2px 3px rgba(0,0,0,0.85);
 }
 .grommet-left {
-  left: 55px;
+  left: calc(7.93% - 10px);
 }
 .grommet-right {
-  right: 55px;
+  right: calc(7.93% - 10px);
 }
 .footer-grid {
   display: grid;
@@ -1380,8 +1239,7 @@ input[type=text]::placeholder{color:var(--faded)}
 .login-handle-row{display:flex;gap:10px}
 .local-start-btn{padding:11px 20px;background:var(--ink);color:var(--paper);border:1px solid var(--ink);border-radius:3px;font-family:'Special Elite',serif;font-size:12px;font-weight:700;letter-spacing:.06em;cursor:pointer;white-space:nowrap;transition:background-color .15s,border-color .15s}
 .local-start-btn:hover{background:var(--ink2);border-color:var(--ink2);opacity:1}
-@media(max-width:520px){.login-screen{padding:28px 16px}.login-card{padding:28px 22px}}
-@media(max-width:440px){.login-handle-row{flex-direction:column}.local-start-btn{width:100%}}
+/* login mobile rules are merged in the consolidated @media block below */
 .google-signin-btn{width:100%;padding:10px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:3px;font-family:'Courier Prime',monospace;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);transition:background-color .15s,color .15s,border-color .15s}
 .google-signin-btn:hover{background:#f8f9fa}
 html[data-theme="night"] .google-signin-btn{background:var(--paper2);color:var(--ink);border-color:var(--rule2)}
@@ -1403,27 +1261,188 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
 .theme-bell.ringing::after{animation:bellRipple .6s ease-out}
 @keyframes bellWiggle{0%,100%{transform:rotate(0)}15%{transform:rotate(-8deg)}35%{transform:rotate(8deg)}55%{transform:rotate(-5deg)}75%{transform:rotate(4deg)}}
 @keyframes bellRipple{0%{transform:scale(.6);opacity:.85}100%{transform:scale(1.65);opacity:0}}
+.mobile-topbar{display:contents}
 @media(max-width:640px){.theme-bell{right:12px;bottom:12px;width:46px;height:46px}}
 @media(max-width:768px){
-  #landing{justify-content:flex-start;padding:62px 12px 32px}
-  #casefile{padding:60px 8px 76px}
-  .history-btn{top:10px;left:10px;padding:6px 10px;font-size:9.5px;letter-spacing:.08em}
-  #newInvestigationBtn{top:10px;left:96px;right:auto;padding:6px 9px;font-size:9.5px;letter-spacing:.06em}
-  .user-badge{top:10px;right:10px;padding:5px 10px 5px 7px;gap:6px}
+  /* global mobile top bar */
+  .mobile-topbar{position:fixed;top:0;left:0;right:0;z-index:900;display:flex;align-items:center;gap:6px;min-height:48px;padding:6px 10px;background:var(--paper);border-bottom:1px solid var(--rule2);box-shadow:0 2px 8px rgba(0,0,0,.2)}
+  .history-btn,#newInvestigationBtn{position:static;top:auto;left:auto;right:auto;padding:6px 9px;font-size:9.5px;letter-spacing:.05em;box-shadow:none;white-space:nowrap;flex-shrink:0}
+  .user-badge{position:static;top:auto;right:auto;margin-left:auto;padding:4px 8px 4px 6px;gap:5px;box-shadow:none;min-width:0}
   .user-email{max-width:96px;font-size:10px}
-  .logout-btn{font-size:9.5px;padding-left:6px;letter-spacing:.04em}
+  .logout-btn{font-size:9.5px;padding-left:4px;letter-spacing:.04em;white-space:nowrap}
+
+  /* screen padding clears fixed top bar & bottom-right theme bell */
+  #landing{justify-content:flex-start;padding:62px 12px 80px}
+  #loading{justify-content:center;padding:62px 12px 80px}
+  #casefile{padding:62px 10px 80px}
+
+  /* landing card & inputs */
+  .landing-card{padding:24px 16px 24px 20px;box-shadow:3px 3px 0 rgba(0,0,0,.15)}
+  .landing-card::before{left:9px}
+  .lc-title{font-size:24px}
+  .l-coffee{display:none}
+  .input-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+  .itab{padding:8px 4px;font-size:9.5px;letter-spacing:.03em;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .input-body{padding:14px 12px;border-radius:0 0 4px 4px}
+  textarea,input[type=text],input[type=email],select{font-size:16px !important}
+  .dropzone{padding:22px 12px}
+  .voice-controls{flex-wrap:wrap;justify-content:center;width:100%}
+  .landing-footer{font-size:9px;white-space:normal;text-align:center}
+
+  /* hanging footer */
+  .hanging-footer-wrap{margin:36px auto 12px auto}
+  .hanging-rig,.hanging-ropes-svg{height:56px}
+  .site-footer{padding:26px 18px 20px 18px}
+  .footer-bottom{flex-direction:column;text-align:center;gap:10px}
+
+  /* loading */
+  .loading-card{padding:28px 20px;width:100%;max-width:440px}
+
+  /* case file vertical flow */
+  .desk-scene{flex-direction:column;gap:0;align-items:stretch}
+  .file-wrapper{display:contents}
+  .binder-wrap,.coffee-cup-wrap,.coffee-ring,.cr1,.cr2,.annotation{display:none !important}
+
+  .folder-tabs{order:1;display:flex;gap:3px;width:100%;overflow-x:auto;scrollbar-width:none;margin-bottom:-1px;z-index:3}
+  .folder-tabs::-webkit-scrollbar{display:none}
+  .folder-tab{flex:1 1 auto;text-align:center;padding:8px 10px;font-size:10.5px;letter-spacing:.06em;white-space:nowrap}
+
+  .pages-container{order:2}
+  .page-sheet{padding:20px 15px 44px 22px;border-radius:0 0 4px 4px;box-shadow:2px 2px 0 rgba(0,0,0,.12)}
+  .page-sheet::before{left:12px}
+  .page-sheet::after{font-size:clamp(32px,11vw,72px)}
+  .hole{left:3px;width:10px;height:10px}
+  .page-num{bottom:12px;right:16px;font-size:9px}
+
+  .page-header{padding-right:0;flex-direction:column;align-items:flex-start;gap:10px}
+  .case-ref-num{font-size:16px}
+  .stamps{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px}
+  .stamp{transform:none;font-size:8px;padding:3px 7px}
+  .subject-title{font-size:15px}
+
+  .cred-block{flex-direction:column;align-items:stretch;gap:12px;padding:16px 13px 14px}
+  .cred-ring{margin:0 auto}
+  .cred-right{width:100%;min-width:0}
+  .cred-verdict{text-align:center}
+  .cbar-row{flex-wrap:wrap;gap:4px 8px;margin-bottom:10px}
+  .cbar-label{width:auto;flex:1 1 calc(100% - 48px);font-size:10.5px}
+  .cbar-val{order:2;width:auto;font-size:10.5px}
+  .cbar-bg{order:3;flex:0 0 100%;width:100%}
+  .consensus-row{flex-direction:column;align-items:stretch;gap:8px}
+  .cstrip{width:100%;flex:none;height:6px}
+
+  .ev-top,.ev-footer{flex-wrap:wrap;gap:6px}
+  .ev-source{min-width:80px}
+  .ev-url{max-width:calc(100% - 54px)}
+  .con-pair{grid-template-columns:1fr;gap:8px}
+  .perspective-map{grid-template-columns:1fr;gap:10px}
+  .followup-list li{font-size:11px}
+
+  .sig-block{flex-direction:column;align-items:stretch;gap:18px;padding:18px 0 4px}
+  .sig-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+  .sig-actions button{width:100%;min-height:38px;padding:8px;font-size:9.5px}
+  .sig-inner{align-self:center}
+  .sig-line{margin:0 auto 4px}
+  .sig-name{font-size:15px}
+
+  .page-nav{order:3;margin:12px 0 18px}
+  .pnav-btn{min-height:36px;padding:6px 14px;font-size:10.5px}
+
+  /* visual exhibits strip */
+  .photo-stack{order:4;position:static;width:100%;height:auto;margin:0 0 16px 0;padding:12px;background:var(--paper);border:1px solid var(--rule2);border-radius:4px;box-shadow:2px 2px 0 rgba(0,0,0,.1)}
+  .photo-stack::before{content:'Visual Exhibits — Tap to Inspect';display:block;font-family:'Special Elite',serif;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--faded);margin-bottom:10px}
+  #photoCards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;width:100%;height:auto;position:static}
+  .photo-stack .photo{position:static !important;width:100% !important;height:auto !important;top:auto !important;right:auto !important;transform:none !important;box-shadow:1px 2px 5px rgba(0,0,0,.15)}
+  .photo-stack:hover .photo1{transform:none}
+  .photo-thumb,.photo-fallback,.photo-img{height:86px;object-fit:cover}
+  .photo-hint{display:none}
+
+  /* framed evidence board */
+  .corkboard{order:5;width:100% !important;min-height:unset !important;margin:0 0 16px 0;padding:14px 12px;flex-direction:column;gap:8px}
+  .cork-label,.cork-expand-hint{width:100%}
+  #corkPins{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;width:100%}
+  .pin-item{width:100% !important;transform:none !important;font-size:10.5px}
+
+  /* investigator field notes */
+  .stickies-wrap{order:6;position:static;width:100%;margin:0 0 16px 0;padding:12px;background:var(--paper);border:1px solid var(--rule2);border-radius:4px;display:block;overflow:visible;box-shadow:2px 2px 0 rgba(0,0,0,.1)}
+  .stickies-wrap::before{content:'Investigator Field Notes';display:block;font-family:'Special Elite',serif;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--faded);margin-bottom:12px}
+  #stickyStack.sticky-stack{position:static !important;width:100% !important;height:auto !important;display:grid !important;grid-template-columns:repeat(2,1fr);gap:12px}
+  .sticky{position:relative !important;top:auto !important;left:auto !important;width:100% !important;transform:none !important;padding:12px 10px;cursor:pointer}
+  .sticky-hint{display:none}
+
+  .casefile-footer-bar{order:7;margin:4px 0 0 0;flex-direction:column;gap:6px;text-align:center;padding:10px 12px}
+
+  /* modals, drawers & overlays */
+  .lightbox{padding:12px 8px}
+  .lb-inner{width:100%;max-width:480px}
+  .lb-close{top:8px;right:8px;z-index:25;width:34px;height:34px}
+  .lb-prev{left:8px;top:38%;z-index:20;width:36px;height:36px;font-size:14px}
+  .lb-next{right:8px;top:38%;z-index:20;width:36px;height:36px;font-size:14px}
+  .lb-img{height:220px}
+  .lb-counter{position:static;transform:none;text-align:center;margin-top:8px}
+
+  .cork-zoom-inner{width:96%;padding:18px 12px}
+  .cork-zoom-title{text-align:left;padding-right:82px}
+  .cork-zoom-grid{grid-template-columns:1fr 1fr;gap:10px}
+  .cork-zoom-pin{transform:none !important}
+
+  .site-modal-overlay{padding:10px}
+  .site-modal-box{max-height:88vh}
+  .modal-top-bar{padding:12px 14px;gap:10px}
+  .modal-title{font-size:16px}
+  .modal-nav-tabs{scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .modal-nav-tabs::-webkit-scrollbar{display:none}
+  .modal-scroll-content{padding:16px 14px}
+
+  .history-sidebar{width:100% !important;max-width:100% !important;border-radius:0;top:0;bottom:0;left:0 !important;right:0 !important}
+  .hs-item-del{opacity:.8;padding:4px 8px;font-size:14px}
+  .hs-stats{padding-right:68px}
+
+  .error-toast{bottom:68px;width:calc(100% - 24px);max-width:420px;white-space:normal;text-align:center}
+  .solved-stamp{font-size:clamp(28px,9vw,60px);padding:12px 20px}
+}
+@media(max-width:520px){
+  .login-screen{padding:24px 14px 78px}
+  .login-card{padding:26px 18px}
+  .login-brand-row{gap:12px !important}
+  .login-logo-img{width:52px !important;height:52px !important}
+  .login-brand-title{font-size:23px !important;text-align:left}
+  .login-brand-pill{font-size:9.5px !important;letter-spacing:.1em !important;padding:6px 12px !important;line-height:1.4}
+  .login-local-box{padding:16px 14px !important}
+  .login-foot-pill{font-size:9.5px !important;padding:7px 14px !important}
+}
+@media(max-width:440px){
+  .login-handle-row{flex-direction:column}
+  .local-start-btn{width:100%}
 }
 @media(max-width:480px){
-  #landing{padding:58px 10px 28px}
-  .landing-card{padding:24px 16px}
+  #landing{padding:58px 10px 80px}
+  .landing-card{padding:22px 14px 22px 18px}
   .ve-logo{gap:12px;margin-bottom:18px}
   .ve-logo img{width:54px;height:54px}
+  .ve-logo-name{font-size:19px}
   .ve-logo-tag{font-size:9.5px;letter-spacing:.14em}
-  .history-btn{top:10px;left:8px;padding:5px 8px;font-size:8.5px;letter-spacing:.05em}
-  #newInvestigationBtn{top:10px;left:82px;right:auto;padding:5px 7px;font-size:8.5px;letter-spacing:.03em}
-  .user-badge{top:10px;right:8px;padding:4px 8px 4px 6px;gap:4px}
-  .user-email{max-width:66px;font-size:9.5px}
+  .history-btn,#newInvestigationBtn{padding:5px 7px;font-size:8.5px;letter-spacing:.03em}
+  .user-badge{padding:4px 7px 4px 5px;gap:4px}
+  .user-email{max-width:68px;font-size:9.5px}
   .logout-btn{font-size:8.5px;padding-left:4px;letter-spacing:.02em}
+}
+@media(max-width:420px){
+  .lc-title{font-size:20px}
+  .itab{padding:8px 2px;font-size:8.5px;letter-spacing:.01em}
+  .folder-tab{padding:7px 8px;font-size:9.5px;letter-spacing:.03em}
+  #corkPins{grid-template-columns:1fr}
+  .cork-zoom-grid{grid-template-columns:1fr}
+  .page-sheet{padding:18px 14px 36px 20px}
+  .ve-logo-name{font-size:17px}
+  .case-ref-num{font-size:14px}
+}
+@media(max-width:380px){
+  #casefile.active ~ .mobile-topbar .user-email{display:none}
+  #stickyStack.sticky-stack{grid-template-columns:1fr}
+}
+@media(max-width:350px){
+  .sig-actions{grid-template-columns:1fr}
 }
 @media print{.theme-bell{display:none !important}}
 </style>
@@ -1456,18 +1475,18 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
 <div id="loginScreen" class="login-screen">
   <div class="login-inner">
     <div style="text-align:center">
-      <div style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:12px">
-        <img src="/logo1.png" alt="Logo" style="width:72px;height:72px;border-radius:10px;background:#100b06;padding:5px;border:2px solid var(--rule2);box-shadow:3px 3px 8px rgba(0,0,0,.35);object-fit:contain" onerror="this.src='/logo2.png'">
-        <div style="font-family:'Special Elite',serif;font-size:34px;color:var(--ink);letter-spacing:.08em;font-weight:700">Vimarzana Centrum</div>
+      <div class="login-brand-row" style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:12px">
+        <img src="/logo1.png" alt="Logo" class="login-logo-img" style="width:72px;height:72px;border-radius:10px;background:#100b06;padding:5px;border:2px solid var(--rule2);box-shadow:3px 3px 8px rgba(0,0,0,.35);object-fit:contain" onerror="this.src='/logo2.png'">
+        <div class="login-brand-title" style="font-family:'Special Elite',serif;font-size:34px;color:var(--ink);letter-spacing:.08em;font-weight:700">Vimarzana Centrum</div>
       </div>
-      <div style="font-family:'Special Elite',serif;font-size:12px;font-weight:700;color:var(--ink);background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:6px 20px;border-radius:20px;letter-spacing:.2em;text-transform:uppercase;display:inline-block;margin-top:10px">Investigative Intelligence &amp; Credibility Verification</div>
+      <div class="login-brand-pill" style="font-family:'Special Elite',serif;font-size:12px;font-weight:700;color:var(--ink);background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:6px 20px;border-radius:20px;letter-spacing:.2em;text-transform:uppercase;display:inline-block;margin-top:10px">Investigative Intelligence &amp; Credibility Verification</div>
     </div>
     <div class="login-card">
       <div style="font-family:'Special Elite',serif;font-size:18px;font-weight:700;color:var(--ink);margin-bottom:10px">Access Investigation Terminal</div>
       <div style="font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:26px;line-height:1.65">Instant access. Session-isolated case archive with zero tracking.</div>
 
       <!-- Instant Local Investigator Box -->
-      <div style="background:var(--paper2);border:1px solid var(--rule2);border-left:3px solid var(--amber);border-radius:3px;padding:22px 20px;margin-bottom:24px;text-align:left">
+      <div class="login-local-box" style="background:var(--paper2);border:1px solid var(--rule2);border-left:3px solid var(--amber);border-radius:3px;padding:22px 20px;margin-bottom:24px;text-align:left">
         <div style="margin-bottom:12px">
           <span style="font-family:'Special Elite',serif;font-size:11.5px;color:var(--ink);font-weight:700;letter-spacing:.08em;text-transform:uppercase">Local Investigator Access</span>
         </div>
@@ -1502,7 +1521,7 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
         Use <strong>Enter Terminal →</strong> above to access all investigative features immediately.
       </div>
     </div>
-    <div style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:8px 22px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.08em;text-align:center">
+    <div class="login-foot-pill" style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:8px 22px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.08em;text-align:center">
       PRIVATE SESSION-ISOLATED ARCHIVE &bull; ZERO TRACKING
     </div>
   </div>
@@ -1857,22 +1876,25 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
   <div class="hs-stats" id="hsStats"></div>
 </div>
 
-<!-- HISTORY BUTTON (visible on landing AND case file screens, so past
-     investigations are reachable before starting a new one) -->
-<button class="history-btn" id="historyBtn" onclick="openHistory()" style="display:none">
-  ☰ History
-</button>
+<!-- TOP BAR (desktop keeps fixed corners; mobile collapses into single header row) -->
+<div id="topBar" class="mobile-topbar">
+  <!-- HISTORY BUTTON (visible on landing AND case file screens, so past
+       investigations are reachable before starting a new one) -->
+  <button class="history-btn" id="historyBtn" onclick="openHistory()" style="display:none">
+    ☰ History
+  </button>
 
-<!-- NEW INVESTIGATION BUTTON (visible on case file screen, always reachable) -->
-<button class="history-btn" id="newInvestigationBtn" onclick="newInvestigation()" style="display:none">
-  + New investigation
-</button>
+  <!-- NEW INVESTIGATION BUTTON (visible on case file screen, always reachable) -->
+  <button class="history-btn" id="newInvestigationBtn" onclick="newInvestigation()" style="display:none">
+    + New investigation
+  </button>
 
-<!-- USER BADGE — shows logged-in user name + sign out -->
-<div id="userBadge" class="user-badge">
-  <img id="userAvatar" src="" alt="" style="width:22px;height:22px;border-radius:50%;display:none">
-  <span id="userEmail" class="user-email"></span>
-  <button class="logout-btn" onclick="window.handleSignOut()" title="Sign out / Switch investigator">↩ Log Out</button>
+  <!-- USER BADGE — shows logged-in user name + sign out -->
+  <div id="userBadge" class="user-badge">
+    <img id="userAvatar" src="" alt="" style="width:22px;height:22px;border-radius:50%;display:none">
+    <span id="userEmail" class="user-email"></span>
+    <button class="logout-btn" onclick="window.handleSignOut()" title="Sign out / Switch investigator">↩ Log Out</button>
+  </div>
 </div>
 
 <script>
@@ -2034,26 +2056,29 @@ function renderCorkboard(pins) {
 /* photos */
 function renderPhotos(photos) {
   const pos = ['photo1','photo2','photo3','photo4'];
+  const stackEl = document.getElementById('photoStack');
   const cards = document.getElementById('photoCards');
   if (!cards) return;
   const items = photos.slice(0,4);
+  if (stackEl) stackEl.style.display = items.length ? '' : 'none';
   cards.innerHTML = items.map((p,i) => {
     const imgUrl = safeUrl(p.image_url);
     const imgContent = imgUrl
-      ? `<img src="${esc(imgUrl)}" alt="${esc(p.label)}" data-icon="${esc(p.icon||'📄')}"
-              style="width:100%;height:55px;object-fit:contain;display:block;background:var(--paper2)"
+      ? `<img class="photo-thumb" src="${esc(imgUrl)}" alt="${esc(p.label)}" data-icon="${esc(p.icon||'📄')}"
               onerror="photoFallback(this)">`
-      : `<div style="width:100%;height:55px;display:flex;align-items:center;justify-content:center;background:var(--paper3);font-size:22px">${esc(p.icon)}</div>`;
-    return `<div class="photo ${pos[i]||''}">
+      : `<div class="photo-fallback">${esc(p.icon)}</div>`;
+    return `<div class="photo ${pos[i]||''}" onclick="event.stopPropagation();openLightbox(${i})">
       ${imgContent}
-      <div class="photo-caption" style="font-size:8px;color:var(--faded);padding:2px 5px;font-family:'Special Elite',serif;letter-spacing:.1em">${esc(p.exhibit)}</div>
+      <div class="photo-caption">${esc(p.exhibit)}</div>
     </div>`;
   }).join('');
 }
 
-/* stickies — draggable + click-to-flip */
+/* stickies — draggable on desktop + click-to-flip */
 function renderStickies(notes) {
   const stack = document.getElementById('stickyStack');
+  const wrap = stack ? stack.closest('.stickies-wrap') : null;
+  if (wrap) wrap.style.display = notes.length ? '' : 'none';
   stack.innerHTML = '';
   stack.style.position = 'relative';
   notes.forEach((s,i) => {
@@ -2076,6 +2101,7 @@ function makeStickyDraggable(el, total) {
   const DRAG_THRESHOLD = 5; // px — below this, treat as a click not a drag
 
   function onPointerDown(e) {
+    if (e.touches && window.matchMedia('(max-width: 768px)').matches) return;
     e.preventDefault();
     moved = false;
     startX = (e.touches ? e.touches[0].clientX : e.clientX);
@@ -2392,7 +2418,7 @@ function investigateFollowUp(questionText) {
 
 function buildSignature(d) {
   return `<div class="sig-block">
-    <div style="display:flex;flex-direction:column;gap:8px">
+    <div class="sig-actions">
       <button class="new-btn" onclick="newInvestigation()">← New investigation</button>
       <button class="pdf-btn" id="pdfBtn" onclick="downloadPDF('${esc(d.case_id)}')">↓ Export PDF</button>
       <button class="new-btn" id="reanalyzeBtn" onclick="reanalyzeCase('${esc(d.case_id)}')" title="Re-run this investigation with the latest AI prompt">↺ Re-investigate</button>
@@ -2562,7 +2588,7 @@ function photoFallback(img, icon) {
   if (!img) return;
   const glyph = icon || img.getAttribute('data-icon') || '📄';
   const ph = document.createElement('div');
-  ph.style.cssText = 'width:100%;height:55px;display:flex;align-items:center;justify-content:center;background:var(--paper3);font-size:22px';
+  ph.className = 'photo-fallback';
   ph.textContent = glyph;
   img.replaceWith(ph);
 }
@@ -2599,6 +2625,19 @@ document.addEventListener('keydown',e=>{
   else if(document.getElementById('casefile').classList.contains('active')){ if(e.key==='ArrowLeft')gotoPage(currentPage-1); if(e.key==='ArrowRight')gotoPage(currentPage+1); }
 });
 document.getElementById('lightbox').addEventListener('click',e=>{ if(e.target===document.getElementById('lightbox'))closeLightbox(); });
+(function(){
+  const lbPhoto = document.getElementById('lbPhoto');
+  if (!lbPhoto) return;
+  let swipeX = 0;
+  lbPhoto.addEventListener('touchstart', e => {
+    if (e.touches && e.touches.length === 1) swipeX = e.touches[0].clientX;
+  }, { passive: true });
+  lbPhoto.addEventListener('touchend', e => {
+    if (!e.changedTouches || !e.changedTouches.length || !caseData || !caseData.photos) return;
+    const dx = e.changedTouches[0].clientX - swipeX;
+    if (Math.abs(dx) > 45) lbNav(dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 
 /* triple-click evidence log */
 document.addEventListener('click',e=>{
