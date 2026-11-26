@@ -24,8 +24,8 @@ log = logging.getLogger("vimarzana.image_fetcher")
 
 HEADERS = {
     "User-Agent": (
-        "VimarzanaCentrum/1.0 (https://vimarzanacentrum.example; "
-        "contact: contact@vimarzanacentrum.example) requests/python"
+        "VimarzanaCentrum/1.0 (https://vimarzana-centrum.embarko.app; "
+        "contact: support@vimarzana-centrum.embarko.app) requests/python"
     )
 }
 

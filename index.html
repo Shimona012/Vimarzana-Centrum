@@ -1390,10 +1390,14 @@ input[type=text]::placeholder{color:var(--faded)}
 .contact-btn:hover {
   opacity: .9;
 }
-.login-screen{display:none;position:fixed;inset:0;background:var(--desk);z-index:9999;flex-direction:column;align-items:center;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:32px 20px}
-.login-inner{margin:auto 0;display:flex;flex-direction:column;align-items:center;gap:20px;width:100%;max-width:440px}
-.local-start-btn{padding:9px 18px;background:var(--ink);color:var(--paper);border:1px solid var(--ink);border-radius:3px;font-family:'Special Elite',serif;font-size:12px;font-weight:700;letter-spacing:.06em;cursor:pointer;white-space:nowrap;transition:background-color .15s,border-color .15s}
+.login-screen{display:none;position:fixed;inset:0;background:var(--desk);z-index:9999;flex-direction:column;align-items:center;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:48px 24px}
+.login-inner{margin:auto 0;display:flex;flex-direction:column;align-items:center;gap:28px;width:100%;max-width:500px}
+.login-card{background:var(--paper);border:1px solid var(--rule2);padding:40px 44px;border-radius:4px;box-shadow:4px 4px 0 rgba(0,0,0,.18),8px 8px 0 rgba(0,0,0,.08);text-align:center;width:100%}
+.login-handle-row{display:flex;gap:10px}
+.local-start-btn{padding:11px 20px;background:var(--ink);color:var(--paper);border:1px solid var(--ink);border-radius:3px;font-family:'Special Elite',serif;font-size:12px;font-weight:700;letter-spacing:.06em;cursor:pointer;white-space:nowrap;transition:background-color .15s,border-color .15s}
 .local-start-btn:hover{background:var(--ink2);border-color:var(--ink2);opacity:1}
+@media(max-width:520px){.login-screen{padding:28px 16px}.login-card{padding:28px 22px}}
+@media(max-width:440px){.login-handle-row{flex-direction:column}.local-start-btn{width:100%}}
 .google-signin-btn{width:100%;padding:10px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:3px;font-family:'Courier Prime',monospace;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);transition:background-color .15s,color .15s,border-color .15s}
 .google-signin-btn:hover{background:#f8f9fa}
 html[data-theme="night"] .google-signin-btn{background:var(--paper2);color:var(--ink);border-color:var(--rule2)}
@@ -1447,53 +1451,53 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
 <div id="loginScreen" class="login-screen">
   <div class="login-inner">
     <div style="text-align:center">
-      <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:12px">
         <img src="/logo1.png" alt="Logo" style="width:72px;height:72px;border-radius:10px;background:#100b06;padding:5px;border:2px solid var(--rule2);box-shadow:3px 3px 8px rgba(0,0,0,.35);object-fit:contain" onerror="this.src='/logo2.png'">
         <div style="font-family:'Special Elite',serif;font-size:34px;color:var(--ink);letter-spacing:.08em;font-weight:700">Vimarzana Centrum</div>
       </div>
-      <div style="font-family:'Special Elite',serif;font-size:12px;font-weight:700;color:var(--ink);background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:4px 16px;border-radius:20px;letter-spacing:.2em;text-transform:uppercase;display:inline-block;margin-top:6px">Investigative Intelligence &amp; Credibility Verification</div>
+      <div style="font-family:'Special Elite',serif;font-size:12px;font-weight:700;color:var(--ink);background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:6px 20px;border-radius:20px;letter-spacing:.2em;text-transform:uppercase;display:inline-block;margin-top:10px">Investigative Intelligence &amp; Credibility Verification</div>
     </div>
-    <div style="background:var(--paper);border:1px solid var(--rule2);padding:32px 36px;border-radius:4px;box-shadow:4px 4px 0 rgba(0,0,0,.18),8px 8px 0 rgba(0,0,0,.08);text-align:center;width:100%">
-      <div style="font-family:'Special Elite',serif;font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px">Access Investigation Terminal</div>
-      <div style="font-size:12px;color:var(--ink2);font-weight:600;margin-bottom:18px;line-height:1.5">Instant access. Session-isolated case archive with zero tracking.</div>
+    <div class="login-card">
+      <div style="font-family:'Special Elite',serif;font-size:18px;font-weight:700;color:var(--ink);margin-bottom:10px">Access Investigation Terminal</div>
+      <div style="font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:26px;line-height:1.65">Instant access. Session-isolated case archive with zero tracking.</div>
 
       <!-- Instant Local Investigator Box -->
-      <div style="background:var(--paper2);border:1px solid var(--rule2);border-left:3px solid var(--amber);border-radius:3px;padding:16px 14px;margin-bottom:18px;text-align:left">
-        <div style="margin-bottom:8px">
+      <div style="background:var(--paper2);border:1px solid var(--rule2);border-left:3px solid var(--amber);border-radius:3px;padding:22px 20px;margin-bottom:24px;text-align:left">
+        <div style="margin-bottom:12px">
           <span style="font-family:'Special Elite',serif;font-size:11.5px;color:var(--ink);font-weight:700;letter-spacing:.08em;text-transform:uppercase">Local Investigator Access</span>
         </div>
-        <label style="display:block;font-size:10px;font-family:'Special Elite',serif;color:var(--ink);letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px;font-weight:700">Investigator Handle</label>
-        <div style="display:flex;gap:8px">
+        <label style="display:block;font-size:10px;font-family:'Special Elite',serif;color:var(--ink);letter-spacing:.08em;text-transform:uppercase;margin-bottom:7px;font-weight:700">Investigator Handle</label>
+        <div class="login-handle-row">
           <input type="text" id="localNameInput" placeholder="e.g. Agent Mulder or Local User" value="Local User"
                  onkeydown="if(event.key==='Enter') window.signInLocalUser()"
-                 style="flex:1;background:var(--paper);border:1px solid var(--rule2);padding:9px 12px;font-family:'Courier Prime',monospace;font-size:12px;color:var(--ink);font-weight:700;border-radius:2px;outline:none">
+                 style="flex:1;background:var(--paper);border:1px solid var(--rule2);padding:11px 14px;font-family:'Courier Prime',monospace;font-size:12.5px;color:var(--ink);font-weight:700;border-radius:2px;outline:none">
           <button class="local-start-btn" onclick="window.signInLocalUser()">
             Enter Terminal →
           </button>
         </div>
-        <div style="font-size:10.5px;color:var(--faded);margin-top:8px;line-height:1.4;font-weight:600">
+        <div style="font-size:10.5px;color:var(--faded);margin-top:12px;line-height:1.55;font-weight:600">
           Multi-source analysis &middot; Live web intelligence &middot; Case file archive
         </div>
       </div>
 
-      <div style="display:flex;align-items:center;gap:10px;margin:14px 0 12px 0;color:var(--faded);font-size:9.5px;font-weight:700;letter-spacing:.15em;text-transform:uppercase">
+      <div style="display:flex;align-items:center;gap:10px;margin:22px 0 18px 0;color:var(--faded);font-size:9.5px;font-weight:700;letter-spacing:.15em;text-transform:uppercase">
         <div style="flex:1;height:1px;background:var(--rule2)"></div>
         <span>Optional Cloud Sync</span>
         <div style="flex:1;height:1px;background:var(--rule2)"></div>
       </div>
 
-      <button class="google-signin-btn" onclick="window.handleGoogleSignInClick()">
+      <button class="google-signin-btn" style="padding:12px 16px" onclick="window.handleGoogleSignInClick()">
         <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
         Sign in with Google (Cross-Device Sync)
       </button>
 
-      <div id="googleConfigNote" style="display:none;margin-top:10px;padding:10px 12px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:4px;font-size:10.5px;color:var(--ink);text-align:left;line-height:1.45">
+      <div id="googleConfigNote" style="display:none;margin-top:16px;padding:14px 16px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:4px;font-size:10.5px;color:var(--ink);text-align:left;line-height:1.6">
         <strong>Google Sign-In Status:</strong><br>
         Google Sign-In uses Firebase OAuth to sync case files across separate computers. Because Firebase web keys are not configured, Google OAuth is disabled.<br><br>
         Use <strong>Enter Terminal</strong> above to access all investigative features immediately.
       </div>
     </div>
-    <div style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:6px 18px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.08em;text-align:center">
+    <div style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:8px 22px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.08em;text-align:center">
       PRIVATE SESSION-ISOLATED ARCHIVE &bull; ZERO TRACKING
     </div>
   </div>
