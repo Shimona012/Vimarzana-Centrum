@@ -72,6 +72,9 @@ MAX_URL_BYTES = 5 * 1024 * 1024       # 5 MB download cap for remote web pages
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024  # 50 MB total uncompressed cap for ZIP-based docs
 MAX_ARCHIVE_ENTRIES = 1000
 MAX_IMAGE_PIXELS = 40_000_000         # 40 MP decompression bomb guard
+MAX_PDF_PAGES = 150
+MAX_DOCX_PARAS = 3000
+MAX_XLSX_ROWS = 5000
 
 
 def _is_blocked_ip(ip_obj) -> bool:
@@ -174,6 +177,67 @@ def _safe_ext(filename: str, default: str = ".bin") -> str:
     raw = Path(filename).suffix.lower().lstrip(".") if filename else ""
     clean = re.sub(r"[^a-z0-9]", "", raw)[:10]
     return f".{clean}" if clean else default
+
+
+def _validate_magic_bytes(data: bytes, ext: str) -> str | None:
+    """Verify binary file header signatures to block spoofed extensions and executables."""
+    if not data:
+        return "Uploaded file is empty."
+    if data[:2] == b"MZ" or data[:4] == b"\x7fELF":
+        return "Executable files cannot be uploaded."
+
+    e = (ext or "").lower()
+    if e == ".pdf":
+        if b"%PDF-" not in data[:1024]:
+            return "File content does not match its extension (.pdf). Please upload a valid PDF."
+    elif e in (".docx", ".xlsx", ".pptx", ".epub"):
+        if data[:4] != b"PK\x03\x04":
+            return f"File content does not match its extension ({e}). Please upload a valid document."
+    elif e == ".png":
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            return "File content does not match its extension (.png)."
+    elif e in (".jpg", ".jpeg"):
+        if data[:3] != b"\xff\xd8\xff":
+            return f"File content does not match its extension ({e})."
+    elif e == ".gif":
+        if data[:6] not in (b"GIF87a", b"GIF89a"):
+            return "File content does not match its extension (.gif)."
+    elif e == ".webp":
+        if not (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+            return "File content does not match its extension (.webp)."
+    elif e == ".bmp":
+        if data[:2] != b"BM":
+            return "File content does not match its extension (.bmp)."
+    elif e in (".tiff", ".tif"):
+        if data[:4] not in (b"II*\x00", b"MM\x00*"):
+            return f"File content does not match its extension ({e})."
+    elif e in (".heic", ".heif"):
+        if not (len(data) >= 12 and data[4:8] == b"ftyp"):
+            return f"File content does not match its extension ({e})."
+    elif e == ".wav":
+        if not (data[:4] == b"RIFF" and data[8:12] == b"WAVE"):
+            return "File content does not match its extension (.wav)."
+    elif e in (".ogg", ".opus"):
+        if data[:4] != b"OggS":
+            return f"File content does not match its extension ({e})."
+    elif e == ".flac":
+        if data[:4] != b"fLaC":
+            return "File content does not match its extension (.flac)."
+    elif e in (".webm", ".mkv"):
+        if data[:4] != b"\x1a\x45\xdf\xa3":
+            return f"File content does not match its extension ({e})."
+    elif e == ".avi":
+        if not (data[:4] == b"RIFF" and data[8:12] == b"AVI "):
+            return "File content does not match its extension (.avi)."
+    elif e in (".mp4", ".m4a", ".mov"):
+        if not (len(data) >= 12 and data[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free")):
+            return f"File content does not match its extension ({e})."
+    elif e in (".mp3", ".aac"):
+        is_id3 = data[:3] == b"ID3"
+        is_sync = len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
+        if not (is_id3 or is_sync):
+            return f"File content does not match its extension ({e})."
+    return None
 
 
 # ─── lazy import helper ────────────────────────────────────────────────────────
@@ -411,6 +475,10 @@ _EXT_MAP = {
 def _dispatch_file(data: bytes, filename: str) -> dict:
     ext = Path(filename).suffix.lower() if filename else ""
     handler = _EXT_MAP.get(ext)
+    if handler is not None:
+        magic_err = _validate_magic_bytes(data, ext)
+        if magic_err:
+            return _err(magic_err)
 
     if handler == "_txt":       return _txt(data, filename)
     if handler == "_pdf":       return _pdf(data, filename)
@@ -470,7 +538,7 @@ def _pdf(data: bytes, label: str) -> dict:
     if pdfplumber is not None:
         try:
             with pdfplumber.open(io.BytesIO(data)) as pdf:
-                for page in pdf.pages:
+                for page in pdf.pages[:MAX_PDF_PAGES]:
                     t = page.extract_text()
                     if t:
                         pages.append(t)
@@ -483,7 +551,7 @@ def _pdf(data: bytes, label: str) -> dict:
         if pypdf is not None:
             try:
                 reader = pypdf.PdfReader(io.BytesIO(data))
-                for page in reader.pages:
+                for page in reader.pages[:MAX_PDF_PAGES]:
                     t = page.extract_text()
                     if t:
                         pages.append(t)
@@ -498,13 +566,12 @@ def _pdf(data: bytes, label: str) -> dict:
     pdf2image = _imp("pdf2image")
     if pdf2image is None:
         return _err(
-            "This PDF appears to be scanned (image-only).\n"
-            "Install pdf2image + poppler for OCR:  pip install pdf2image\n"
-            "Or upload a screenshot/photo of the document instead."
+            "This PDF appears to be scanned (image-only) and could not be read automatically. "
+            "Please upload screenshots of the relevant pages or paste the text directly."
         )
 
     try:
-        images = pdf2image.convert_from_bytes(data, dpi=200)
+        images = pdf2image.convert_from_bytes(data, dpi=200, last_page=10)
         texts = [_ocr_pil(img) for img in images]
         text = _clean("\n\n".join(t for t in texts if t))
         groq_key = os.getenv("GROQ_API_KEY")
@@ -531,19 +598,23 @@ def _pdf(data: bytes, label: str) -> dict:
 def _docx(data: bytes, label: str) -> dict:
     docx = _imp("docx")
     if docx is None:
-        return _err("python-docx not installed.  pip install python-docx")
+        return _err("Word (.docx) document processing is currently unavailable.")
     zip_err = _validate_zip_archive(data)
     if zip_err:
         return _err(f"DOCX safety check failed: {zip_err}")
     try:
         doc = docx.Document(io.BytesIO(data))
-        paras = [p.text for p in doc.paragraphs if p.text.strip()]
-        # also grab text from tables
+        paras = [p.text for p in doc.paragraphs[:MAX_DOCX_PARAS] if p.text.strip()]
+        # also grab text from tables (capped)
         for table in doc.tables:
+            if len(paras) >= MAX_DOCX_PARAS:
+                break
             for row in table.rows:
                 row_text = " | ".join(c.text.strip() for c in row.cells if c.text.strip())
                 if row_text:
                     paras.append(row_text)
+                    if len(paras) >= MAX_DOCX_PARAS:
+                        break
         return _ok(_clean("\n\n".join(paras)), "docx", label)
     except Exception as e:
         return _err(f"DOCX parse error: {e}")
@@ -569,19 +640,25 @@ def _html_file(data: bytes, label: str) -> dict:
 def _xlsx(data: bytes, label: str) -> dict:
     openpyxl = _imp("openpyxl")
     if openpyxl is None:
-        return _err("openpyxl not installed.  pip install openpyxl")
+        return _err("Spreadsheet (.xlsx) processing is currently unavailable.")
     zip_err = _validate_zip_archive(data)
     if zip_err:
         return _err(f"XLSX safety check failed: {zip_err}")
     try:
         wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
         parts = []
+        row_count = 0
         for sheet in wb.worksheets:
+            if row_count >= MAX_XLSX_ROWS:
+                break
             parts.append(f"[Sheet: {sheet.title}]")
             for row in sheet.iter_rows(values_only=True):
+                if row_count >= MAX_XLSX_ROWS:
+                    break
                 cells = [str(c) for c in row if c is not None]
                 if cells:
                     parts.append(" | ".join(cells))
+                    row_count += 1
         wb.close()
         return _ok(_clean("\n".join(parts)), "docx", label)
     except Exception as e:
@@ -595,7 +672,7 @@ def _xlsx(data: bytes, label: str) -> dict:
 def _pptx(data: bytes, label: str) -> dict:
     pptx = _imp("pptx")
     if pptx is None:
-        return _err("python-pptx not installed.  pip install python-pptx")
+        return _err("Presentation (.pptx) processing is currently unavailable.")
     zip_err = _validate_zip_archive(data)
     if zip_err:
         return _err(f"PPTX safety check failed: {zip_err}")
@@ -648,7 +725,7 @@ def _epub(data: bytes, label: str) -> dict:
 def _image(data: bytes, label: str) -> dict:
     PIL = _imp("PIL.Image")
     if PIL is None:
-        return _err("Pillow not installed.  pip install Pillow")
+        return _err("Image processing is currently unavailable.")
 
     try:
         PIL.Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
@@ -678,9 +755,8 @@ def _image(data: bytes, label: str) -> dict:
             return _ok(_clean(text), "image", label)
 
     return _err(
-        "Could not extract text from image.\n"
-        "Make sure Tesseract is installed: https://github.com/UB-Mannheim/tesseract/wiki\n"
-        "Or set GROQ_API_KEY in your .env for cloud OCR (free, no extra setup)."
+        "Could not extract readable text from this image. "
+        "Please upload a clearer, high-contrast image or paste the text directly."
     )
 
 
@@ -804,12 +880,7 @@ def _audio(data: bytes, label: str) -> dict:
     if text:
         return _ok(_clean(text), "audio", label)
 
-    return _err(
-        "Could not transcribe audio.\n"
-        "Best free option: get a free Groq API key at console.groq.com\n"
-        "and add GROQ_API_KEY to your .env file.\n"
-        "Groq Whisper is free: 28 hours of audio per day."
-    )
+    return _err("Audio transcription is temporarily unavailable. Please try again or paste a transcript.")
 
 
 def _transcribe_groq(data: bytes, filename: str, api_key: str) -> str:
@@ -957,10 +1028,7 @@ def ingest_youtube(url: str) -> dict:
 
     yt_dlp = _imp("yt_dlp")
     if yt_dlp is None:
-        return _err(
-            "yt-dlp not installed.  pip install yt-dlp\n"
-            "yt-dlp works with YouTube, Vimeo, Twitter/X, TikTok, and 1000+ sites."
-        )
+        return _err("Video link extraction is temporarily unavailable on this server.")
 
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -970,6 +1038,8 @@ def ingest_youtube(url: str) -> dict:
                 "format": "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
                 "outtmpl": outtmpl,
                 "max_filesize": 25 * 1024 * 1024,
+                "noplaylist": True,
+                "socket_timeout": 15,
                 "quiet": True,
                 "no_warnings": True,
             }
@@ -1039,8 +1109,24 @@ def ingest_youtube(url: str) -> dict:
 def _is_url(s: str) -> bool:
     return bool(re.match(r"^https?://|^www\.", s, re.I))
 
+_VIDEO_HOSTS = {
+    "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+    "youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com",
+    "vimeo.com", "www.vimeo.com", "player.vimeo.com",
+}
+
+
 def _is_youtube(s: str) -> bool:
-    return bool(re.search(r"(youtube\.com/watch|youtu\.be/|vimeo\.com/)", s, re.I))
+    raw = (s or "").strip()
+    if not raw or " " in raw or "\n" in raw:
+        return False
+    if "://" not in raw:
+        raw = "https://" + raw
+    try:
+        host = (urlparse(raw).hostname or "").lower().rstrip(".")
+        return host in _VIDEO_HOSTS
+    except Exception:
+        return False
 
 def _clean(text: str) -> str:
     lines, out, blanks = text.splitlines(), [], 0

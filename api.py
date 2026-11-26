@@ -27,8 +27,11 @@ Run:
 """
 
 import asyncio
+import datetime
 import os
 import re
+import secrets
+import threading
 import traceback
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -37,7 +40,7 @@ from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import Limiter
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
@@ -72,7 +75,8 @@ from history import (
 from pdf_export import export_pdf
 from multi_source import detect_multi_source, ingest_multi
 from groq_client import MissingAPIKeyError, RateLimitError, scrub_secrets
-from auth import get_current_user, _firebase_ready
+from auth import get_current_user, _firebase_ready, _COOKIE_SESSION_RE
+from demo_case import DEMO_CASE_ID, get_demo_case
 
 
 def _safe_error_msg(exc: Exception, fallback: str = "Internal server error.") -> str:
@@ -105,8 +109,61 @@ app = FastAPI(
     openapi_url=None if disable_docs else "/openapi.json",
 )
 
+MAX_DAILY_USER_INVESTIGATIONS = int(os.getenv("MAX_DAILY_USER_INVESTIGATIONS", "25"))
+MAX_DAILY_GLOBAL_INVESTIGATIONS = int(os.getenv("MAX_DAILY_GLOBAL_INVESTIGATIONS", "250"))
+_quota_lock = threading.Lock()
+_quota_date = ""
+_quota_global = 0
+_quota_by_user: dict[str, int] = {}
+
+
+def _seconds_until_utc_midnight() -> int:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    tomorrow = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(60, int((tomorrow - now).total_seconds()))
+
+
+def _check_daily_quota(user_uid: str) -> JSONResponse | None:
+    """Enforce per-session and global daily investigation caps to protect AI budget."""
+    global _quota_date, _quota_global
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    user_cap = int(os.getenv("MAX_DAILY_USER_INVESTIGATIONS", str(MAX_DAILY_USER_INVESTIGATIONS)))
+    global_cap = int(os.getenv("MAX_DAILY_GLOBAL_INVESTIGATIONS", str(MAX_DAILY_GLOBAL_INVESTIGATIONS)))
+    with _quota_lock:
+        if _quota_date != today:
+            _quota_date = today
+            _quota_global = 0
+            _quota_by_user.clear()
+        used_user = _quota_by_user.get(user_uid, 0)
+        if used_user >= user_cap:
+            retry = _seconds_until_utc_midnight()
+            return JSONResponse(
+                status_code=429,
+                content={"error": f"Daily investigation limit ({user_cap}/day) reached for this session. Please try again later.", "retry_after_seconds": retry},
+                headers={"Retry-After": str(retry)},
+            )
+        if _quota_global >= global_cap:
+            retry = _seconds_until_utc_midnight()
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Daily service capacity reached. Please try again tomorrow.", "retry_after_seconds": retry},
+                headers={"Retry-After": str(retry)},
+            )
+        _quota_by_user[user_uid] = used_user + 1
+        _quota_global += 1
+    return None
+
+
+async def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={"error": "Too many requests. Please wait about 60 seconds before trying again.", "retry_after_seconds": 60},
+        headers={"Retry-After": "60"},
+    )
+
+
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 
 allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "*")
 origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()] or ["*"]
@@ -122,7 +179,21 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    raw_sid = request.cookies.get("vimarzana_sid", "").strip()
+    has_valid_sid = bool(raw_sid and _COOKIE_SESSION_RE.match(raw_sid))
     response = await call_next(request)
+    if not has_valid_sid:
+        new_sid = secrets.token_urlsafe(24)
+        is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        response.set_cookie(
+            key="vimarzana_sid",
+            value=new_sid,
+            max_age=365 * 86400,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -208,6 +279,13 @@ def health():
         "firebase":  "connected"  if fb_ready   else "not configured (using SQLite fallback)",
         "auth_mode": auth_mode,
     }
+
+
+@app.get("/demo")
+@limiter.limit("60/minute")
+async def demo_case(request: Request):
+    """Return a hardcoded sample case dossier with zero external API usage."""
+    return JSONResponse(content=get_demo_case())
 
 
 # ── full pipeline ─────────────────────────────────────────────────────────────
@@ -325,6 +403,9 @@ async def analyze_text(req: TextRequest, request: Request):
         ingested = await asyncio.to_thread(ingest, source)
     if ingested["error"]:
         return JSONResponse(status_code=422, content={"error": ingested["error"]})
+    quota_err = _check_daily_quota(user["uid"])
+    if quota_err is not None:
+        return quota_err
     try:
         result = await _run_pipeline(
             text         = ingested["text"],
@@ -378,7 +459,14 @@ async def transcribe_audio_file(request: Request, file: UploadFile = File(...)):
     if err_resp is not None:
         return err_resp
 
-    ingested = await asyncio.to_thread(ingest, data, source_type="file", filename=file.filename or "")
+    ingest_timeout = float(os.getenv("INGEST_TIMEOUT_SECONDS", "60"))
+    try:
+        ingested = await asyncio.wait_for(
+            asyncio.to_thread(ingest, data, source_type="file", filename=file.filename or ""),
+            timeout=ingest_timeout,
+        )
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=422, content={"error": "File processing timed out. Please upload a smaller or clearer file."})
     if ingested["error"]:
         return JSONResponse(status_code=422, content={"error": ingested["error"]})
     return JSONResponse(content={
@@ -400,9 +488,19 @@ async def analyze_file(request: Request, file: UploadFile = File(...)):
     if err_resp is not None:
         return err_resp
 
-    ingested = await asyncio.to_thread(ingest, data, source_type="file", filename=file.filename or "")
+    ingest_timeout = float(os.getenv("INGEST_TIMEOUT_SECONDS", "60"))
+    try:
+        ingested = await asyncio.wait_for(
+            asyncio.to_thread(ingest, data, source_type="file", filename=file.filename or ""),
+            timeout=ingest_timeout,
+        )
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=422, content={"error": "File processing timed out. Please upload a smaller or clearer file."})
     if ingested["error"]:
         return JSONResponse(status_code=422, content={"error": ingested["error"]})
+    quota_err = _check_daily_quota(user["uid"])
+    if quota_err is not None:
+        return quota_err
     try:
         result = await _run_pipeline(
             text         = ingested["text"],
@@ -430,7 +528,7 @@ async def export_case_pdf_debug(case_id: str, request: Request):
         return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
     if not _valid_case_id(case_id):
         return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
-    case = await asyncio.to_thread(get_case, case_id, user["uid"])
+    case = get_demo_case() if case_id == DEMO_CASE_ID else await asyncio.to_thread(get_case, case_id, user["uid"])
     if not case:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
     try:
@@ -452,7 +550,7 @@ async def export_case_pdf(case_id: str, request: Request):
         return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
     if not _valid_case_id(case_id):
         return JSONResponse(status_code=400, content={"error": "Invalid case ID format."})
-    case = await asyncio.to_thread(get_case, case_id, user["uid"])
+    case = get_demo_case() if case_id == DEMO_CASE_ID else await asyncio.to_thread(get_case, case_id, user["uid"])
     if not case:
         return JSONResponse(status_code=404, content={"error": f"Case {case_id} not found."})
     try:
@@ -589,6 +687,9 @@ async def reanalyze(case_id: str, request: Request):
             "This case was saved before re-analysis was supported. "
             "Please run a fresh investigation instead."
         )})
+    quota_err = _check_daily_quota(user["uid"])
+    if quota_err is not None:
+        return quota_err
     try:
         result = await _run_pipeline(
             text             = source_text,

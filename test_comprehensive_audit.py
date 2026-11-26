@@ -654,8 +654,13 @@ def t_frontend_hardening_static_check():
         txt = (BASE_DIR / fname).read_text(encoding="utf-8")
         assert "AIzaSy" not in txt, f"Hardcoded Firebase key found in {fname}"
         assert "safeUrl(" in txt, f"safeUrl helper missing in {fname}"
-        assert "X-Local-Session" in txt, f"X-Local-Session header missing in {fname}"
         assert "handleLbImgError" in txt, f"Safe lightbox error handler missing in {fname}"
+        if fname == "index.html":
+            assert "credentials: 'same-origin'" in txt, "same-origin HttpOnly cookie credentials missing in index.html"
+            assert "Firebase Console" not in txt and "Firebase web keys are not configured" not in txt, "Leaked dev config copy in index.html"
+            assert "loadSampleCase()" in txt, "Sample case launcher missing in index.html"
+        else:
+            assert "X-Local-Session" in txt, f"X-Local-Session header missing in {fname}"
 
 
 def t_concurrent_non_blocking_requests():
@@ -687,6 +692,66 @@ def t_concurrent_non_blocking_requests():
         api.get_current_user = orig_get_user
 
 
+def t_magic_bytes_youtube_host_and_clean_errors():
+    res_mz = ingestion.ingest(b"MZ" + b"\x00" * 64, source_type="file", filename="payload.pdf")
+    assert res_mz["error"] and "Executable" in res_mz["error"]
+
+    res_fake_pdf = ingestion.ingest(b"<html><script>alert(1)</script></html>", source_type="file", filename="report.pdf")
+    assert res_fake_pdf["error"] and "does not match" in res_fake_pdf["error"]
+
+    res_fake_png = ingestion.ingest(b"not-a-png-header", source_type="file", filename="scan.png")
+    assert res_fake_png["error"] and "does not match" in res_fake_png["error"]
+
+    assert ingestion._is_youtube("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is True
+    assert ingestion._is_youtube("https://youtu.be/dQw4w9WgXcQ") is True
+    assert ingestion._is_youtube("https://evil.example/?next=youtube.com/watch?v=123") is False
+    assert ingestion._is_youtube("http://127.0.0.1:8000/youtube.com/watch") is False
+
+    with patch("ingestion._imp", return_value=None):
+        res_docx = ingestion.ingest(b"PK\x03\x04fake", source_type="file", filename="doc.docx")
+        assert "pip install" not in (res_docx["error"] or "")
+
+
+def t_httponly_cookie_daily_quota_and_demo():
+    with api._quota_lock:
+        api._quota_date = ""
+        api._quota_global = 0
+        api._quota_by_user.clear()
+
+    c1 = TestClient(api.app)
+    r1 = c1.get("/health")
+    assert r1.status_code == 200
+    set_cookie_hdr = ",".join(r1.headers.get_list("set-cookie")) if hasattr(r1.headers, "get_list") else r1.headers.get("set-cookie", "")
+    assert "vimarzana_sid=" in set_cookie_hdr and "httponly" in set_cookie_hdr.lower()
+
+    c2 = TestClient(api.app)
+    r2 = c2.get("/health")
+    assert r2.status_code == 200
+    assert c1.cookies.get("vimarzana_sid") != c2.cookies.get("vimarzana_sid")
+
+    rd = c1.get("/demo")
+    assert rd.status_code == 200
+    demo = rd.json()
+    assert demo.get("case_id") == "INV-2026-DEMO" and len(demo.get("photos", [])) == 4
+    assert len(demo.get("contradictions", [])) >= 1 and len(demo.get("evidence", [])) >= 4
+
+    rpdf = c1.get("/export/INV-2026-DEMO", headers={"X-Local-User": "SharedHandle"})
+    assert rpdf.status_code == 200 and rpdf.content.startswith(b"%PDF")
+
+    with patch.dict(os.environ, {"MAX_DAILY_USER_INVESTIGATIONS": "1"}):
+        with patch("api._run_pipeline", return_value=_sample_raw()):
+            ok_req = c1.post("/analyze", json={"source": "First valid text"}, headers={"X-Local-User": "QuotaTester"})
+            assert ok_req.status_code == 200
+            cap_req = c1.post("/analyze", json={"source": "Second valid text"}, headers={"X-Local-User": "QuotaTester"})
+            assert cap_req.status_code == 429
+            assert "Retry-After" in cap_req.headers and cap_req.json().get("retry_after_seconds", 0) > 0
+
+    with api._quota_lock:
+        api._quota_date = ""
+        api._quota_global = 0
+        api._quota_by_user.clear()
+
+
 def main():
     print("\n" + "=" * 70)
     print(" VIMARZANA CENTRUM — COMPREHENSIVE SECURITY & QA AUDIT SUITE")
@@ -709,6 +774,8 @@ def main():
         ("PDFExport::XML/HTML injection escaping & SSRF image guard", t_pdf_xml_injection_and_ssrf_guard),
         ("APISecurity::Security headers, public config & debug traceback gating", t_security_headers_public_config_and_debug_safety),
         ("Frontend::Hardcoded keys removed & XSS guards present", t_frontend_hardening_static_check),
+        ("Hardening::Magic-byte check, YouTube host SSRF & clean errors", t_magic_bytes_youtube_host_and_clean_errors),
+        ("Hardening::HttpOnly session cookie, daily quota 429 & /demo PDF", t_httponly_cookie_daily_quota_and_demo),
         ("Performance::Thread-offloaded endpoints do not block /health", t_concurrent_non_blocking_requests),
     ]
 

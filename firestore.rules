@@ -1,0 +1,156 @@
+rules_version = '2';
+
+// Target Firebase Project: investigator-2dcd6
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: vimarzana_cases
+// Document ID: {caseId}
+// Access Model:
+//   - Primary writes/reads and public share reads (/share/{id}) are handled
+//     by the FastAPI backend via firebase-admin (which bypasses client rules
+//     and strips internal fields before returning).
+//   - Direct client SDK access requires Firebase Authentication and strict
+//     document ownership (user_id == request.auth.uid), even when
+//     is_public == true. Zero unauthenticated read or write is permitted.
+// Fields (exact 10-field schema):
+//   - user_id: string (required, non-empty, 1..128 chars, immutable) - Owner Firebase UID
+//   - is_public: bool (required) - Whether owner enabled public share via backend API
+//   - subject: string (required, 0..300 chars) - Case subject
+//   - category: string (required, 1..100 chars) - Case category
+//   - source_type: string (required, 1..64 chars) - Ingestion source type
+//   - source_label: string (required, 0..500 chars) - Short source label
+//   - score: number (required, 0..100) - Credibility score
+//   - verdict: string (required, 0..300 chars) - Verdict summary
+//   - created_at: string (required, 1..64 chars, immutable) - Timestamp string
+//   - case_json: string (required, 1..500000 chars) - Serialized case payload
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the existing document via user_id
+    function isDocOwner() {
+      return isAuthenticated() &&
+             resource.data.user_id is string &&
+             resource.data.user_id == request.auth.uid;
+    }
+
+    // Verify user_id on create matches the authenticated user's UID
+    function uidUnchanged() {
+      return request.resource.data.user_id is string &&
+             request.resource.data.user_id == request.auth.uid;
+    }
+
+    // Ensure user_id is not modified on update
+    function uidNotModified() {
+      return request.resource.data.user_id is string &&
+             request.resource.data.user_id == resource.data.user_id;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidVimarzanaCase(data) {
+      let allowedFields = [
+        'user_id',
+        'is_public',
+        'subject',
+        'category',
+        'source_type',
+        'source_label',
+        'score',
+        'verdict',
+        'created_at',
+        'case_json'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.user_id is string &&
+             data.user_id.size() > 0 &&
+             data.user_id.size() <= 128 &&
+             data.is_public is bool &&
+             data.subject is string &&
+             data.subject.size() >= 0 &&
+             data.subject.size() <= 300 &&
+             data.category is string &&
+             data.category.size() > 0 &&
+             data.category.size() <= 100 &&
+             data.source_type is string &&
+             data.source_type.size() > 0 &&
+             data.source_type.size() <= 64 &&
+             data.source_label is string &&
+             data.source_label.size() >= 0 &&
+             data.source_label.size() <= 500 &&
+             data.score is number &&
+             data.score >= 0 &&
+             data.score <= 100 &&
+             data.verdict is string &&
+             data.verdict.size() >= 0 &&
+             data.verdict.size() <= 300 &&
+             data.created_at is string &&
+             data.created_at.size() > 0 &&
+             data.created_at.size() <= 64 &&
+             data.case_json is string &&
+             data.case_json.size() > 0 &&
+             data.case_json.size() <= 500000;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Owner-only access to /vimarzana_cases/{caseId}.
+    // Public share reads (/share/{id}) are served exclusively by the FastAPI
+    // backend via firebase-admin, so direct client access always requires
+    // authentication and ownership, regardless of is_public.
+    match /vimarzana_cases/{caseId} {
+      allow read: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidVimarzanaCase(request.resource.data);
+
+      allow update: if isDocOwner() &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['user_id', 'created_at']) &&
+                       isValidVimarzanaCase(request.resource.data);
+
+      allow delete: if isDocOwner();
+    }
+
+    // Explicit default-deny rule for all other collections, subcollections, and paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

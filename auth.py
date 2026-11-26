@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 
 _LOCAL_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_COOKIE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
 def _firebase_ready() -> bool:
@@ -45,12 +46,14 @@ async def get_current_user(request: Request) -> dict:
     Verify Firebase Auth token from Authorization: Bearer <token> header.
     Returns {uid, email, name} on success.
     When REQUIRE_FIREBASE_AUTH is not enabled, supports isolated Local Investigator
-    sessions via X-Local-Session (per-browser UID) or local dev fallback when
-    Firebase is not configured.
+    sessions via HttpOnly cookie `vimarzana_sid` (preferred for browsers) or explicit
+    `X-Local-Session` header (API clients), with X-Local-User used only as display label.
     """
     auth_header    = request.headers.get("Authorization", "").strip()
     local_header   = request.headers.get("X-Local-User", "").strip()
     session_header = request.headers.get("X-Local-Session", "").strip()
+    raw_cookie     = request.cookies.get("vimarzana_sid", "") if hasattr(request, "cookies") else ""
+    cookie_sid     = raw_cookie.strip() if isinstance(raw_cookie, str) else ""
     fb_ready       = _firebase_ready()
     strict_auth    = _require_firebase_auth()
 
@@ -88,8 +91,15 @@ async def get_current_user(request: Request) -> dict:
     if strict_auth:
         raise _401("Authentication required. Please sign in.")
 
-    # Local Investigator mode: prefer isolated per-browser session token
+    # Local Investigator mode: prefer explicit X-Local-Session for API/CLI clients,
+    # otherwise use cryptographically random HttpOnly cookie `vimarzana_sid`.
+    session_token = ""
     if session_header and _LOCAL_SESSION_RE.match(session_header):
+        session_token = session_header
+    elif cookie_sid and _COOKIE_SESSION_RE.match(cookie_sid):
+        session_token = cookie_sid
+
+    if session_token:
         raw_name = ""
         if auth_header.startswith("Bearer local-"):
             raw_name = auth_header[13:]
@@ -97,7 +107,7 @@ async def get_current_user(request: Request) -> dict:
             raw_name = local_header
         name = (unquote(raw_name).strip()[:60]) if raw_name else "Local Investigator"
         return {
-            "uid":   _local_uid_from_session(session_header),
+            "uid":   _local_uid_from_session(session_token),
             "email": "local@localhost",
             "name":  name or "Local Investigator",
         }

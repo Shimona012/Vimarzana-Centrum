@@ -64,32 +64,14 @@
         if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
           return;
         }
-        const safeHost = _escMod(window.location.hostname);
-        const safeMsg  = _escMod(msg);
-        if (code.includes("unauthorized-domain") || msg.includes("unauthorized-domain")) {
-          if (note) {
-            note.innerHTML = `
-              <strong>Domain Not Authorized in Firebase:</strong><br>
-              The domain <code>${safeHost}</code> is not listed in your Firebase project's authorized OAuth domains.<br><br>
-              <strong>How to fix:</strong><br>
-              1. Open <a href="https://console.firebase.google.com" target="_blank" rel="noopener noreferrer" style="color:var(--amber);text-decoration:underline">Firebase Console</a> &gt; <em>Authentication</em> &gt; <em>Settings</em> &gt; <em>Authorized domains</em>.<br>
-              2. Add <code>${safeHost}</code>.<br><br>
-              <strong>Or use Local Access now:</strong> Click <strong>"Enter Terminal →"</strong> above for immediate full access.
-            `;
-            note.style.display = 'block';
-          } else {
-            alert('Firebase domain unauthorized: Add ' + window.location.hostname + ' to Firebase Console > Authentication > Settings > Authorized Domains.');
-          }
-        } else {
-          if (note) {
-            note.innerHTML = `
-              <strong>Sign-In Note:</strong> ${safeMsg}<br><br>
-              Click <strong>"Enter Terminal →"</strong> above for instant local access without sign-in.
-            `;
-            note.style.display = 'block';
-          } else {
-            alert('Sign-in failed: ' + msg);
-          }
+        console.warn("[Auth] Google sign-in unavailable:", code || msg);
+        if (note) {
+          note.innerHTML = `
+            <strong>Cloud Sync Unavailable:</strong><br>
+            Google Sign-In is not currently enabled on this domain.<br><br>
+            Use <strong>Enter Terminal →</strong> above to start a private session immediately.
+          `;
+          note.style.display = 'block';
         }
       });
     } else {
@@ -312,6 +294,9 @@ input[type=text]::placeholder{color:var(--faded)}
 .analyze-btn:active{transform:scale(.99)}
 .analyze-btn:disabled{background:var(--faded);cursor:not-allowed}
 .landing-footer{font-size:10px;color:var(--faded);text-align:center;margin-top:16px;letter-spacing:.08em}
+.sample-case-row{margin-top:12px;text-align:center;font-size:11px;color:var(--faded)}
+.sample-case-btn{background:none;border:none;color:var(--amber);font-family:'Special Elite',serif;font-size:11px;letter-spacing:.06em;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:2px 4px;transition:opacity .15s}
+.sample-case-btn:hover{opacity:.78}
 
 /* ── LOADING ── */
 #loading{align-items:center;justify-content:center;flex-direction:column}
@@ -1512,9 +1497,9 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
       </button>
 
       <div id="googleConfigNote" style="display:none;margin-top:16px;padding:14px 16px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:4px;font-size:10.5px;color:var(--ink);text-align:left;line-height:1.6">
-        <strong>Google Sign-In Status:</strong><br>
-        Google Sign-In uses Firebase OAuth to sync case files across separate computers. Because Firebase web keys are not configured, Google OAuth is disabled.<br><br>
-        Use <strong>Enter Terminal</strong> above to access all investigative features immediately.
+        <strong>Cloud Sync Coming Soon:</strong><br>
+        Google Sign-In is not currently enabled here.<br><br>
+        Use <strong>Enter Terminal →</strong> above to access all investigative features immediately.
       </div>
     </div>
     <div style="background:var(--paper);border:1px solid var(--rule2);box-shadow:2px 2px 0 rgba(0,0,0,.15);padding:8px 22px;border-radius:20px;font-family:'Courier Prime',monospace;font-size:11px;font-weight:700;color:var(--ink);letter-spacing:.08em;text-align:center">
@@ -1620,6 +1605,7 @@ html[data-theme="night"] .theme-bell svg{filter:drop-shadow(0 0 6px rgba(224,166
     </div>
 
     <button class="analyze-btn" id="analyzeBtn" onclick="startAnalysis()">Open Investigation</button>
+    <div class="sample-case-row">New here? <button type="button" class="sample-case-btn" onclick="loadSampleCase()">View sample case dossier →</button></div>
   </div>
 
   <!-- HANGING WEBSITE FOOTER -->
@@ -1897,20 +1883,7 @@ const API = (window.location.protocol === 'http:' || window.location.protocol ==
   ? window.location.origin
   : 'http://localhost:8000';
 
-function getLocalSessionId() {
-  let sid = localStorage.getItem("vimarzana_local_session_id");
-  if (!sid || !/^[A-Za-z0-9_-]{8,64}$/.test(sid)) {
-    if (window.crypto && typeof window.crypto.randomUUID === "function") {
-      sid = window.crypto.randomUUID();
-    } else {
-      sid = "sess-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    }
-    localStorage.setItem("vimarzana_local_session_id", sid);
-  }
-  return sid;
-}
-
-// authFetch: wraps fetch() with Authorization header from Firebase token or isolated Local Session
+// authFetch: relies on Firebase Bearer token or server-issued HttpOnly vimarzana_sid cookie (handle is display-only)
 async function authFetch(url, options = {}) {
   const token = window._fbToken || null;
   const headers = { ...(options.headers || {}) };
@@ -1918,11 +1891,9 @@ async function authFetch(url, options = {}) {
     headers['Authorization'] = `Bearer ${token}`;
   } else {
     const localUser = localStorage.getItem("vimarzana_local_user") || "Local Investigator";
-    headers['Authorization'] = `Bearer local-${encodeURIComponent(localUser)}`;
     headers['X-Local-User'] = encodeURIComponent(localUser);
-    headers['X-Local-Session'] = getLocalSessionId();
   }
-  return fetch(url, { ...options, headers });
+  return fetch(url, { ...options, headers, credentials: 'same-origin' });
 }
 
 /* ================================================================
@@ -2003,6 +1974,19 @@ async function startAnalysis() {
     showError(e.message || 'Investigation failed. Check connection and API key.');
     showScreen('landing');
   } finally { btn.disabled = false; }
+}
+
+async function loadSampleCase() {
+  try {
+    const res = await authFetch(`${API}/demo`);
+    if (!res.ok) throw new Error('Could not load sample dossier.');
+    caseData = await res.json();
+    renderCase(caseData);
+    showScreen('casefile');
+    showInfo('Sample case dossier loaded — zero API usage.');
+  } catch (e) {
+    showError(e.message || 'Could not load sample dossier.');
+  }
 }
 
 /* ================================================================
@@ -2483,6 +2467,10 @@ function showInfo(msg) { showError(msg, 'info'); }
    PDF EXPORT
    ================================================================ */
 async function reanalyzeCase(caseId) {
+  if (caseId === 'INV-2026-DEMO') {
+    showInfo('Sample dossier is read-only. Submit your own input to run an investigation.');
+    return;
+  }
   if (!confirm('Re-investigate this case with the latest AI prompt?\n\nThis will replace the current case file with a fresh analysis.')) return;
   const btn = document.getElementById('reanalyzeBtn');
   if (btn) { btn.disabled = true; btn.textContent = '↺ Analysing…'; }
@@ -2536,6 +2524,10 @@ async function downloadPDF(caseId) {
   }
 }
 async function shareCaseLink(caseId) {
+  if (caseId === 'INV-2026-DEMO') {
+    showInfo('Sample dossier is already a built-in example.');
+    return;
+  }
   const btn = document.getElementById('shareBtn');
   if (btn) { btn.disabled = true; btn.textContent = '…Sharing'; }
   try {
