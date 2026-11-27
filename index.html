@@ -3059,12 +3059,35 @@ window.switchSiteModalTab = function(tabName) {
   if (scrollBox) scrollBox.scrollTop = 0;
 };
 
-window.handleContactSubmit = function(e) {
+window.handleContactSubmit = async function(e) {
   e.preventDefault();
-  const name = document.getElementById('contactName').value || 'Investigator';
-  alert('Transmission acknowledged, ' + name + '. Your message has been routed to the investigative intelligence desk.');
-  document.getElementById('contactForm').reset();
-  window.closeSiteModal();
+  const btn = document.getElementById('contactSubmitBtn');
+  const name = (document.getElementById('contactName').value || '').trim();
+  const email = (document.getElementById('contactEmail').value || '').trim();
+  const category = (document.getElementById('contactCategory').value || 'General').trim();
+  const message = (document.getElementById('contactMessage').value || '').trim();
+  const website = (document.getElementById('contactWebsite')?.value || '').trim();
+  if (!name || !email || !message) {
+    showError('Please complete all required fields.');
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await authFetch(`${API}/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, category, message, website }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not send message.');
+    document.getElementById('contactForm').reset();
+    window.closeSiteModal();
+    showInfo('Dispatch logged with the investigative desk.');
+  } catch (err) {
+    showError(err.message || 'Could not send message.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 };
 
 document.addEventListener('keydown', (e) => {
@@ -3276,12 +3299,11 @@ document.addEventListener('DOMContentLoaded', () => {
         <p>Our research and engineering desk welcomes inquiries, bug reports, algorithmic feedback, and academic licensing requests.</p>
         
         <div class="modal-info-box">
-          <strong>Direct Inquiries:</strong> <a href="mailto:investigations@vimarzana.ai" style="color:var(--amber);text-decoration:underline">investigations@vimarzana.ai</a><br>
-          <strong>Security Vulnerability Disclosure:</strong> <a href="mailto:security@vimarzana.ai" style="color:var(--amber);text-decoration:underline">security@vimarzana.ai</a><br>
-          <strong>Terminal Location:</strong> Vimarzana Centrum Investigative Operations Unit
+          <strong>Investigative Desk Dispatch:</strong> Submit inquiries, citation reviews, bug reports, or academic requests below. Include a valid return address if your inquiry requires a reply.
         </div>
 
         <form id="contactForm" onsubmit="handleContactSubmit(event)">
+          <input type="text" id="contactWebsite" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0;pointer-events:none" aria-hidden="true">
           <div class="contact-form-grid">
             <div>
               <label style="display:block;font-size:10px;font-family:'Special Elite',serif;color:var(--faded);text-transform:uppercase;margin-bottom:4px">Your Name / Agent Call-sign</label>
@@ -3305,7 +3327,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <label style="display:block;font-size:10px;font-family:'Special Elite',serif;color:var(--faded);text-transform:uppercase;margin-bottom:4px">Transmission Text</label>
             <textarea id="contactMessage" placeholder="State your inquiry, observation, or bug details..." required style="width:100%;min-height:85px;background:var(--paper2);border:1px solid var(--rule2);padding:8px 10px;font-size:11px;font-family:'Courier Prime',monospace;color:var(--ink);border-radius:2px"></textarea>
           </div>
-          <button type="submit" class="contact-btn">
+          <button type="submit" class="contact-btn" id="contactSubmitBtn">
             <span>Transmit Message</span> →
           </button>
         </form>

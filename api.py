@@ -50,6 +50,7 @@ BASE_DIR = Path(__file__).resolve().parent
 APP_VERSION = "13.14.0"
 MAX_FILE_BYTES = 25 * 1024 * 1024  # 25MB upload limit
 _CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
+_EMAIL_RE = re.compile(r"^[^@\s]{1,100}@[^@\s]{1,100}\.[^@\s]{2,24}$")
 
 
 def _client_key(request: Request) -> str:
@@ -70,7 +71,7 @@ from investigation import investigate_claims
 from image_fetcher import fetch_exhibit_images
 from history import (
     init_db, save_case, list_cases, get_case, get_public_case,
-    set_case_public, delete_case, get_stats,
+    set_case_public, delete_case, get_stats, save_contact_message,
 )
 from pdf_export import export_pdf
 from multi_source import detect_multi_source, ingest_multi
@@ -633,6 +634,37 @@ async def history_stats(request: Request):
         return getattr(e, "response", JSONResponse(status_code=401, content={"error": "Authentication failed."}))
     stats = await asyncio.to_thread(get_stats, user["uid"])
     return JSONResponse(content=stats)
+
+
+class ContactRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=200)
+    category: str = Field("General", max_length=60)
+    message: str = Field(..., min_length=1, max_length=4000)
+    website: str = Field("", max_length=200)
+
+
+@app.post("/contact")
+@limiter.limit("5/minute")
+async def submit_contact(req: ContactRequest, request: Request):
+    if req.website.strip():
+        return JSONResponse(content={"ok": True})
+    name = req.name.strip()
+    email = req.email.strip()
+    message = req.message.strip()
+    if not name:
+        return JSONResponse(status_code=422, content={"error": "Please enter your name or call-sign."})
+    if not _EMAIL_RE.match(email):
+        return JSONResponse(status_code=422, content={"error": "Please enter a valid return email address."})
+    if not message:
+        return JSONResponse(status_code=422, content={"error": "Please enter a message before sending."})
+    try:
+        user = await get_current_user(request)
+        uid = user.get("uid", "anonymous")
+    except Exception:
+        uid = "anonymous"
+    msg_id = await asyncio.to_thread(save_contact_message, name, email, req.category, message, uid)
+    return JSONResponse(content={"ok": True, "id": msg_id})
 
 
 @app.get("/history/{case_id}")

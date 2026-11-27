@@ -659,6 +659,7 @@ def t_frontend_hardening_static_check():
             assert "credentials: 'same-origin'" in txt, "same-origin HttpOnly cookie credentials missing in index.html"
             assert "Firebase Console" not in txt and "Firebase web keys are not configured" not in txt, "Leaked dev config copy in index.html"
             assert "loadSampleCase()" in txt, "Sample case launcher missing in index.html"
+            assert "vimarzana.ai" not in txt and "mailto:" not in txt, "Placeholder email/mailto leaked in index.html"
             assert ".mobile-topbar" in txt, "Mobile topbar layout missing in index.html"
             assert ".perspective-map{grid-template-columns:1fr" in txt, "Mobile perspective-map stacking missing in index.html"
             assert ".con-pair{grid-template-columns:1fr" in txt, "Mobile contradiction-pair stacking missing in index.html"
@@ -756,6 +757,79 @@ def t_httponly_cookie_daily_quota_and_demo():
         api._quota_by_user.clear()
 
 
+def t_contact_submission_firestore_and_sqlite():
+    client = TestClient(api.app)
+
+    # Invalid email rejected with 422
+    bad_email = client.post("/contact", json={
+        "name": "Tester",
+        "email": "not-an-email",
+        "category": "Bug",
+        "message": "Check validation",
+    })
+    assert bad_email.status_code == 422
+
+    # Honeypot drops silently with 200 and writes nothing
+    orig_fb = history._USE_FIREBASE
+    orig_db_path = history._DB_PATH
+    with tempfile.TemporaryDirectory() as tmpdir:
+        history._DB_PATH = Path(tmpdir) / "contact_test.db"
+        history._USE_FIREBASE = False
+        try:
+            history.init_db()
+            bot_req = client.post("/contact", json={
+                "name": "Bot",
+                "email": "bot@example.com",
+                "category": "General",
+                "message": "Spam",
+                "website": "https://spam.invalid",
+            })
+            assert bot_req.status_code == 200 and bot_req.json().get("ok") is True and "id" not in bot_req.json()
+
+            ok_req = client.post("/contact", json={
+                "name": "Agent K",
+                "email": "agent.k@example.org",
+                "category": "Dispute",
+                "message": "Citation check request.",
+            })
+            assert ok_req.status_code == 200
+            body = ok_req.json()
+            assert body.get("ok") is True and str(body.get("id", "")).startswith("MSG-")
+        finally:
+            history._DB_PATH = orig_db_path
+            history._USE_FIREBASE = orig_fb
+
+    # Firestore path writes to contact_messages collection
+    saved = {}
+    mock_doc = MagicMock()
+    mock_doc.set.side_effect = lambda payload: saved.update(payload)
+    mock_col = MagicMock()
+    mock_col.document.return_value = mock_doc
+    mock_db = MagicMock()
+    mock_db.collection.return_value = mock_col
+
+    orig_fb_db = getattr(history, "_db", None)
+    history._USE_FIREBASE = True
+    history._db = mock_db
+    try:
+        fb_req = client.post("/contact", json={
+            "name": "Agent M",
+            "email": "agent.m@example.org",
+            "category": "General",
+            "message": "Firestore path verification.",
+        })
+        assert fb_req.status_code == 200
+        mock_db.collection.assert_called_with("contact_messages")
+        assert saved.get("email") == "agent.m@example.org"
+        assert saved.get("id", "").startswith("MSG-")
+    finally:
+        history._USE_FIREBASE = orig_fb
+        if orig_fb_db is not None:
+            history._db = orig_fb_db
+        elif hasattr(history, "_db"):
+            delattr(history, "_db")
+
+
 def main():
     print("\n" + "=" * 70)
     print(" VIMARZANA CENTRUM — COMPREHENSIVE SECURITY & QA AUDIT SUITE")
@@ -780,6 +854,7 @@ def main():
         ("Frontend::Hardcoded keys removed & XSS guards present", t_frontend_hardening_static_check),
         ("Hardening::Magic-byte check, YouTube host SSRF & clean errors", t_magic_bytes_youtube_host_and_clean_errors),
         ("Hardening::HttpOnly session cookie, daily quota 429 & /demo PDF", t_httponly_cookie_daily_quota_and_demo),
+        ("Contact::Firestore & SQLite persistence, email validation & honeypot", t_contact_submission_firestore_and_sqlite),
         ("Performance::Thread-offloaded endpoints do not block /health", t_concurrent_non_blocking_requests),
     ]
 

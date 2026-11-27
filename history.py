@@ -24,7 +24,7 @@ Public API (same regardless of backend):
 """
 
 from contextlib import contextmanager
-import json, os, sqlite3, tempfile
+import datetime, json, os, sqlite3, tempfile
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -127,6 +127,17 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_created_at ON cases(created_at DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_category   ON cases(category)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_user_id    ON cases(user_id)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS contact_messages (
+                id         TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                name       TEXT NOT NULL,
+                email      TEXT NOT NULL,
+                category   TEXT NOT NULL DEFAULT 'General',
+                message    TEXT NOT NULL,
+                user_id    TEXT NOT NULL DEFAULT 'anonymous'
+            )
+        """)
         conn.commit()
 
 
@@ -489,3 +500,57 @@ def _sq_stats(user_id: str) -> dict:
         ).fetchall()
         return {"total_cases": total, "avg_score": round(avg_score),
                 "categories": [dict(r) for r in cats]}
+
+
+def save_contact_message(
+    name: str,
+    email: str,
+    category: str,
+    message: str,
+    user_id: str = "anonymous",
+) -> str:
+    """Persist an investigative desk dispatch to Firestore (or SQLite fallback)."""
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    msg_id = f"MSG-{now_utc.strftime('%Y%m%d%H%M%S')}-{os.urandom(3).hex().upper()}"
+    created_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    payload = {
+        "id": msg_id,
+        "created_at": created_at,
+        "name": (name or "").strip()[:120],
+        "email": (email or "").strip()[:200],
+        "category": (category or "General").strip()[:60] or "General",
+        "message": (message or "").strip()[:4000],
+        "user_id": (user_id or "anonymous").strip()[:120] or "anonymous",
+    }
+    if _USE_FIREBASE:
+        _db.collection("contact_messages").document(msg_id).set(payload)
+        return msg_id
+
+    with _connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS contact_messages (
+                id         TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                name       TEXT NOT NULL,
+                email      TEXT NOT NULL,
+                category   TEXT NOT NULL DEFAULT 'General',
+                message    TEXT NOT NULL,
+                user_id    TEXT NOT NULL DEFAULT 'anonymous'
+            )
+        """)
+        conn.execute(
+            """INSERT INTO contact_messages
+               (id, created_at, name, email, category, message, user_id)
+               VALUES (?,?,?,?,?,?,?)""",
+            (
+                payload["id"],
+                payload["created_at"],
+                payload["name"],
+                payload["email"],
+                payload["category"],
+                payload["message"],
+                payload["user_id"],
+            ),
+        )
+        conn.commit()
+    return msg_id
