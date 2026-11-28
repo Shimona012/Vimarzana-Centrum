@@ -34,8 +34,8 @@ GROQ_API_BASE = "https://api.groq.com/openai/v1"
 # Default to active Groq models; can be overridden via environment variables.
 MODEL_TEXT     = os.getenv("GROQ_MODEL_TEXT", "openai/gpt-oss-120b")
 MODEL_FALLBACK = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
-MODEL_SAFETY   = "llama-3.3-70b-versatile"
-MODEL_VISION   = os.getenv("GROQ_MODEL_VISION", "meta-llama/llama-4-scout-17b-16e-instruct")
+MODEL_SAFETY   = "qwen/qwen3.8-27b"
+MODEL_VISION   = os.getenv("GROQ_MODEL_VISION", "qwen/qwen3.8-27b")
 MODEL_AUDIO    = os.getenv("GROQ_MODEL_AUDIO", "whisper-large-v3")
 
 _thread_local = threading.local()
@@ -44,6 +44,7 @@ _SECRET_PATTERNS = [
     re.compile(r"gsk_[A-Za-z0-9_\-]{8,}"),
     re.compile(r"tvly-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"AIza[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"org_[A-Za-z0-9]{10,}"),
     re.compile(r"(?i)Bearer\s+[A-Za-z0-9._\-]{12,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
 ]
@@ -146,6 +147,22 @@ def chat(
                 json=payload,
                 timeout=60,
             )
+            if (
+                not resp.ok
+                and resp.status_code == 400
+                and "response_format" in payload
+                and any(k in resp.text.lower() for k in ("response_format", "json_object", "json"))
+            ):
+                retry_payload = {k: v for k, v in payload.items() if k != "response_format"}
+                resp = session.post(
+                    f"{GROQ_API_BASE}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type":  "application/json",
+                    },
+                    json=retry_payload,
+                    timeout=60,
+                )
         except requests.RequestException as exc:
             last_error = scrub_secrets(f"Groq network error (model={try_model}): {exc}")
             if idx < len(models_to_try) - 1:
@@ -167,17 +184,34 @@ def chat(
         detail = scrub_secrets(str(detail))[:400]
         last_error = f"Groq API error {resp.status_code} (model={try_model}): {detail}"
         should_fallback = (
-            resp.status_code in (429, 502, 503, 504)
-            or (resp.status_code in (400, 404) and any(k in detail.lower() for k in ("model", "decommission", "not found")))
+            resp.status_code in (413, 429, 502, 503, 504)
+            or (resp.status_code in (400, 404) and any(
+                k in detail.lower() for k in ("model", "decommission", "not found", "access")
+            ))
         )
         if should_fallback and idx < len(models_to_try) - 1:
             continue
+        if resp.status_code == 413:
+            raise RateLimitError(
+                "Input exceeds the current AI token-per-minute limit. Please try a shorter excerpt or wait 30 seconds."
+            )
         if resp.status_code == 429:
-            raise RateLimitError(last_error)
+            raise RateLimitError(
+                "AI analysis rate limit reached. Please wait about 30 seconds and try again."
+            )
 
         raise RuntimeError(last_error)
 
     raise RuntimeError(last_error)
+
+
+def _extract_json_text(raw: str) -> str:
+    """Strip <think> blocks, markdown fences, and outer prose around JSON."""
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw or "", flags=re.IGNORECASE).strip()
+    fence = re.match(r"^```(?:json)?\s*([\s\S]*?)\s*```$", cleaned, flags=re.IGNORECASE)
+    if fence:
+        cleaned = fence.group(1).strip()
+    return cleaned
 
 
 def chat_json(messages: list[dict], **kwargs) -> dict | list:
@@ -187,7 +221,22 @@ def chat_json(messages: list[dict], **kwargs) -> dict | list:
     Raises ValueError if the model returns invalid JSON.
     """
     raw = chat(messages, response_format={"type": "json_object"}, **kwargs)
+    cleaned = _extract_json_text(raw)
     try:
-        return json.loads(raw)
+        return json.loads(cleaned)
     except json.JSONDecodeError as e:
-        raise ValueError(f"Groq returned invalid JSON: {e}\nRaw: {scrub_secrets(raw)[:300]}")
+        start_obj = cleaned.find("{")
+        end_obj = cleaned.rfind("}")
+        if start_obj != -1 and end_obj > start_obj:
+            try:
+                return json.loads(cleaned[start_obj:end_obj + 1])
+            except json.JSONDecodeError:
+                pass
+        start_arr = cleaned.find("[")
+        end_arr = cleaned.rfind("]")
+        if start_arr != -1 and end_arr > start_arr:
+            try:
+                return json.loads(cleaned[start_arr:end_arr + 1])
+            except json.JSONDecodeError:
+                pass
+        raise ValueError(f"Groq returned invalid JSON: {e}\nRaw: {scrub_secrets(cleaned)[:300]}")

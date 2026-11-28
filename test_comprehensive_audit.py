@@ -830,6 +830,68 @@ def t_contact_submission_firestore_and_sqlite():
             delattr(history, "_db")
 
 
+def t_input_fixes_and_qwen_resilience():
+    # 1. org_... redaction & active qwen3.8-27b model constants
+    assert groq_client.MODEL_SAFETY == "qwen/qwen3.8-27b"
+    assert "qwen/qwen3.8-27b" in groq_client.MODEL_VISION
+    scrubbed = groq_client.scrub_secrets("Error for org_01abcde12345fghij with gsk_secretkey12345")
+    assert "org_01abcde12345fghij" not in scrubbed and "gsk_secretkey12345" not in scrubbed
+
+    # 2. chat_json strips <think> blocks and markdown code fences
+    with patch.dict(os.environ, {"GROQ_API_KEY": "gsk_testkey1234567890"}):
+        r_think = MagicMock()
+        r_think.ok = True
+        r_think.status_code = 200
+        r_think.json.return_value = {
+            "choices": [{
+                "message": {
+                    "content": "<think>reasoning step</think>\n```json\n{\"status\": \"verified\"}\n```"
+                }
+            }]
+        }
+        with patch.object(groq_client._get_session(), "post", return_value=r_think):
+            parsed = groq_client.chat_json([{"role": "user", "content": "check"}])
+            assert parsed == {"status": "verified"}
+
+        # 3. 413 fallback -> exhausted yields clean RateLimitError without org/billing leak
+        r_413 = MagicMock()
+        r_413.ok = False
+        r_413.status_code = 413
+        r_413.text = "Request too large for org_01abcde12345fghij"
+        r_413.json.return_value = {"error": {"message": "Request too large for org_01abcde12345fghij"}}
+        with patch.object(groq_client._get_session(), "post", return_value=r_413) as mpost:
+            try:
+                groq_client.chat([{"role": "user", "content": "huge"}])
+                raise AssertionError("Expected RateLimitError on exhausted 413")
+            except groq_client.RateLimitError as exc:
+                msg = str(exc)
+                assert "org_" not in msg and "billing" not in msg.lower()
+                assert mpost.call_count >= 2
+
+    # 4. case_generator caps long text at 2400 words & max_tokens=2800
+    long_text = " ".join(f"word{i}" for i in range(5000))
+    with patch("case_generator.chat_json", return_value=_sample_raw()) as mchat:
+        case_generator.generate_case_file(long_text, "url", "https://example.org/long")
+        call_kwargs = mchat.call_args.kwargs
+        sent_user = mchat.call_args.args[0][1]["content"]
+        assert call_kwargs.get("max_tokens") == 2800
+        assert "word2399" in sent_user and "word4500" not in sent_user
+
+    # 5. _ocr_groq uses PIL.Image properly, resizes & converts RGBA PNG to JPEG, strips <think>
+    from PIL import Image
+    png_buf = io.BytesIO()
+    Image.new("RGBA", (120, 60), color=(255, 255, 255, 255)).save(png_buf, format="PNG")
+    with patch("ingestion.requests.post") as mpost:
+        mpost.return_value.raise_for_status = lambda: None
+        mpost.return_value.json.return_value = {
+            "choices": [{"message": {"content": "<think>ocr</think>HEADLINE TEXT"}}]
+        }
+        ocr_out = ingestion._ocr_groq(png_buf.getvalue(), "shot.png", "gsk_test123")
+        assert ocr_out == "HEADLINE TEXT"
+        sent_url = mpost.call_args.kwargs["json"]["messages"][0]["content"][0]["image_url"]["url"]
+        assert sent_url.startswith("data:image/jpeg;base64,")
+
+
 def main():
     print("\n" + "=" * 70)
     print(" VIMARZANA CENTRUM — COMPREHENSIVE SECURITY & QA AUDIT SUITE")
@@ -855,6 +917,7 @@ def main():
         ("Hardening::Magic-byte check, YouTube host SSRF & clean errors", t_magic_bytes_youtube_host_and_clean_errors),
         ("Hardening::HttpOnly session cookie, daily quota 429 & /demo PDF", t_httponly_cookie_daily_quota_and_demo),
         ("Contact::Firestore & SQLite persistence, email validation & honeypot", t_contact_submission_firestore_and_sqlite),
+        ("InputFixes::Qwen fallback/OCR, 2400w cap, org scrub & PIL resize", t_input_fixes_and_qwen_resilience),
         ("Performance::Thread-offloaded endpoints do not block /health", t_concurrent_non_blocking_requests),
     ]
 

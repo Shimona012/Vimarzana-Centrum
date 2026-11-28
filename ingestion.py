@@ -737,7 +737,7 @@ def _image(data: bytes, label: str) -> dict:
 
     # ── primary: pytesseract (free, local, needs Tesseract binary) ────────────
     text = _ocr_pil(img)
-    if text and len(text.strip()) > 20:
+    if text and len(text.strip()) >= 5:
         return _ok(_clean(text), "image", label)
 
     # ── fallback 1: Groq vision (free, uses your GROQ_API_KEY) ───────────────
@@ -780,14 +780,16 @@ def _ocr_groq(data: bytes, filename: str, api_key: str) -> str:
     """
     try:
         PIL = _imp("PIL.Image")
-        if PIL:
+        pil_img = getattr(PIL, "Image", PIL) if PIL else None
+        if pil_img and hasattr(pil_img, "open"):
             try:
-                PIL.Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
-                img = PIL.Image.open(io.BytesIO(data))
+                pil_img.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+                img = pil_img.open(io.BytesIO(data))
+                img.thumbnail((1568, 1568))
                 if img.mode != "RGB":
                     img = img.convert("RGB")
                 buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=85)
+                img.save(buf, format="JPEG", quality=90)
                 payload_bytes = buf.getvalue()
                 mime = "image/jpeg"
             except Exception:
@@ -798,34 +800,55 @@ def _ocr_groq(data: bytes, filename: str, api_key: str) -> str:
             mime = "image/jpeg"
 
         b64 = base64.b64encode(payload_bytes).decode()
-        vision_model = os.getenv("GROQ_MODEL_VISION", "meta-llama/llama-4-scout-17b-16e-instruct")
+        env_vision = os.getenv("GROQ_MODEL_VISION", "").strip()
+        vision_models = []
+        for candidate in ("qwen/qwen3.8-27b", env_vision):
+            if (
+                candidate
+                and candidate not in vision_models
+                and "llama-4-scout" not in candidate
+                and "llama-3.2" not in candidate
+            ):
+                vision_models.append(candidate)
+        if not vision_models:
+            vision_models = ["qwen/qwen3.8-27b"]
 
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}",
-                     "Content-Type": "application/json"},
-            json={
-                "model": vision_model,
-                "messages": [{
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url",
-                         "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                        {"type": "text",
-                         "text": (
-                             "Extract ALL visible text from this image exactly as written. "
-                             "Include all text: headlines, body, captions, usernames, dates, "
-                             "engagement counts, labels, watermarks. "
-                             "Preserve reading order. Output raw text only, no commentary."
-                         )}
-                    ]
-                }],
-                "max_tokens": 2048,
-            },
-            timeout=30,
-        )
-        resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        for vision_model in vision_models:
+            try:
+                resp = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}",
+                             "Content-Type": "application/json"},
+                    json={
+                        "model": vision_model,
+                        "messages": [{
+                            "role": "user",
+                            "content": [
+                                {"type": "image_url",
+                                 "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                                {"type": "text",
+                                 "text": (
+                                     "Extract ALL visible text from this image exactly as written. "
+                                     "Include all text: headlines, body, captions, usernames, dates, "
+                                     "engagement counts, labels, watermarks. "
+                                     "Preserve reading order. Output raw text only, no commentary."
+                                 )}
+                            ]
+                        }],
+                        "max_tokens": 2048,
+                    },
+                    timeout=30,
+                )
+                if not resp.ok:
+                    continue
+                content = resp.json()["choices"][0]["message"].get("content", "") or ""
+                content = re.sub(r"<think>[\s\S]*?</think>", "", content, flags=re.IGNORECASE).strip()
+                if not content or content.upper() == "NO_TEXT_FOUND":
+                    continue
+                return content
+            except Exception:
+                continue
+        return ""
     except Exception:
         return ""
 

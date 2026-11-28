@@ -315,7 +315,7 @@ def generate_case_file(
     """
     safe_type = _sanitize_meta(source_type, 40) or "text"
     safe_label = _sanitize_meta(source_label, 200) or "User input"
-    safe_text = _neutralize_boundary_tags(_truncate(text, 6000))
+    safe_text = _neutralize_boundary_tags(_truncate(text, 2400))
 
     raw = chat_json(
         [
@@ -327,7 +327,7 @@ def generate_case_file(
             )},
         ],
         temperature=0.3,
-        max_tokens=4096,
+        max_tokens=2800,
     )
 
     return _build(raw, safe_type, safe_label)
